@@ -5,6 +5,7 @@ import {
   KeyboardAvoidingView,
   Linking,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -20,18 +21,13 @@ import { GiftStatusSwitch } from '../ui/GiftStatusSwitch';
 import { PressableScale } from '../ui/PressableScale';
 import { formatEventDate } from '../ui/ContactRow';
 import { haptic } from '../ui/haptics';
-import { getComposerPlaceholder, TIER_LABEL } from '../ui/labels';
+import { formatContactReminderSummary, getComposerPlaceholder, getTierLabel } from '../ui/labels';
+import { getZodiacName } from '../utils/astrology';
 import { AddContactModal } from '../ui/AddContactModal';
 import { EditContactModal } from '../ui/EditContactModal';
 import { CalendarImportModal } from '../ui/CalendarImportModal';
 import { CulturalCatalogModal } from '../ui/CulturalCatalogModal';
 import { fonts, getThemeColors, hairlineWidth, space, type } from '../ui/theme';
-
-const COMPOSER_TYPES: { key: GiftTagType; label: string }[] = [
-  { key: 'wishlist_item', label: 'Hediye fikri' },
-  { key: 'like', label: 'Zevk' },
-  { key: 'dislike', label: 'Hoşlanmaz' },
-];
 
 export const ContactDetailScreen: React.FC = () => {
   const {
@@ -47,6 +43,7 @@ export const ContactDetailScreen: React.FC = () => {
     deleteGiftHistoryItem,
     themeMode,
     language,
+    t,
   } = useApp();
 
   const colors = getThemeColors(themeMode);
@@ -72,6 +69,15 @@ export const ContactDetailScreen: React.FC = () => {
   const [histYear, setHistYear] = useState(String(new Date().getFullYear() - 1));
   const [histTitle, setHistTitle] = useState('');
   const [histPrice, setHistPrice] = useState('');
+
+  const composerTypes: { key: GiftTagType; label: string }[] = useMemo(
+    () => [
+      { key: 'wishlist_item', label: t('giftIdeaTab') },
+      { key: 'like', label: t('likeTab') },
+      { key: 'dislike', label: t('dislikeTab') },
+    ],
+    [t]
+  );
 
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
@@ -103,10 +109,10 @@ export const ContactDetailScreen: React.FC = () => {
 
   const availableComposerTypes = useMemo(() => {
     if (!isGiftActive) {
-      return COMPOSER_TYPES.filter((t) => t.key !== 'wishlist_item');
+      return composerTypes.filter((ct) => ct.key !== 'wishlist_item');
     }
-    return COMPOSER_TYPES;
-  }, [isGiftActive]);
+    return composerTypes;
+  }, [isGiftActive, composerTypes]);
 
   useEffect(() => {
     if (!isGiftActive && draftType === 'wishlist_item') {
@@ -119,8 +125,12 @@ export const ContactDetailScreen: React.FC = () => {
     return (
       <SafeAreaView style={[styles.screen, { backgroundColor: colors.canvas }]} edges={['top', 'left', 'right']}>
         <View style={[styles.content, { flex: 1, paddingBottom: 0 }]}>
-          <Text style={[type.eyebrow, { color: colors.inkMuted }]}>Rehber  ·  {contacts.length} kişi</Text>
-          <Text style={[type.display, { marginTop: space.xs, color: colors.ink }]}>Kişiler</Text>
+          <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
+            {t('contactsEyebrow', { count: contacts.length })}
+          </Text>
+          <Text style={[type.display, { marginTop: space.xs, color: colors.ink }]}>
+            {t('contactsTitle')}
+          </Text>
 
           {/* Arama Kutusu */}
           <View style={[styles.searchWrap, { backgroundColor: colors.bone }]}>
@@ -128,7 +138,7 @@ export const ContactDetailScreen: React.FC = () => {
             <TextInput
               value={searchQuery}
               onChangeText={setSearchQuery}
-              placeholder="İsim ile ara…"
+              placeholder={t('searchNamePlaceholder')}
               placeholderTextColor={colors.inkFaint}
               selectionColor={colors.accent}
               clearButtonMode="while-editing"
@@ -152,7 +162,7 @@ export const ContactDetailScreen: React.FC = () => {
             >
               <Feather name="download-cloud" size={13} color={colors.accent} />
               <Text style={[styles.quickActionText, { color: colors.ink }]}>
-                {language === 'en' ? 'Import from Calendar' : 'Takvimden Aktar'}
+                {t('importFromCalendar')}
               </Text>
             </PressableScale>
 
@@ -165,7 +175,7 @@ export const ContactDetailScreen: React.FC = () => {
             >
               <Feather name="gift" size={13} color={colors.accent} />
               <Text style={[styles.quickActionText, { color: colors.ink }]}>
-                {language === 'en' ? 'Special Days' : 'Özel Günler'}
+                {t('specialDays')}
               </Text>
             </PressableScale>
           </View>
@@ -178,7 +188,7 @@ export const ContactDetailScreen: React.FC = () => {
           >
             {filteredContacts.length === 0 ? (
               <Text style={[styles.empty, { marginTop: space.xl, color: colors.inkFaint }]}>
-                {searchQuery ? 'Eşleşen kişi bulunamadı.' : 'Henüz kayıtlı kişi yok.'}
+                {searchQuery ? t('noMatchingContact') : t('noContactsYet')}
               </Text>
             ) : (
               filteredContacts.map((item) => (
@@ -194,18 +204,18 @@ export const ContactDetailScreen: React.FC = () => {
                       <Text style={[type.title, { color: colors.ink }]} numberOfLines={1}>{item.name}</Text>
                       {item.event_type && item.event_type !== 'birthday' && (
                         <Text style={[styles.eventBadge, { color: colors.accent, borderColor: colors.accent }]}>
-                          {item.event_type === 'anniversary' ? 'Yıldönümü' : 'Özel'}
+                          {item.event_type === 'anniversary' ? t('anniversaryBadge') : t('specialBadge')}
                         </Text>
                       )}
                     </View>
                     <Text style={[type.meta, { marginTop: 3, color: colors.inkMuted }]}>
-                      {formatEventDate(item.next_birthday_date)}
+                      {formatEventDate(item.next_birthday_date, language)}
                       <Text style={{ color: colors.inkFaint }}>{'   ·   '}</Text>
-                      {TIER_LABEL[item.priority_tier]}
+                      {getTierLabel(item.priority_tier, language)}
                       {item.zodiac_sign && (
                         <>
                           <Text style={{ color: colors.inkFaint }}>{'   ·   '}</Text>
-                          {item.zodiac_sign.symbol} {item.zodiac_sign.name}
+                          {item.zodiac_sign.symbol} {getZodiacName(item.zodiac_sign.name, language)}
                         </>
                       )}
                     </Text>
@@ -223,10 +233,10 @@ export const ContactDetailScreen: React.FC = () => {
               hapticProfile="medium"
               style={[styles.fab, { backgroundColor: colors.ink }]}
               accessibilityRole="button"
-              accessibilityLabel="Yeni kişi ekle"
+              accessibilityLabel={t('newContact')}
             >
               <Feather name="plus" size={18} color={colors.canvas} />
-              <Text style={[styles.fabText, { color: colors.canvas }]}>Yeni kişi</Text>
+              <Text style={[styles.fabText, { color: colors.canvas }]}>{t('newContact')}</Text>
             </PressableScale>
           </View>
         </View>
@@ -248,12 +258,16 @@ export const ContactDetailScreen: React.FC = () => {
   }
 
   const c = selectedContact;
-  const tagsOf = (t: GiftTagType) => (c.gift_tags || []).filter((g) => g.type === t);
+  const tagsOf = (tagType: GiftTagType) => (c.gift_tags || []).filter((g) => g.type === tagType);
   const days = c.days_until_next_birthday ?? 0;
   const imminent = days <= 7;
 
   const eventLabel =
-    c.event_type === 'anniversary' ? 'yıldönümü' : c.event_type === 'special' ? 'özel gün' : 'doğum günü';
+    c.event_type === 'anniversary'
+      ? (language === 'en' ? 'anniversary' : 'yıldönümü')
+      : c.event_type === 'special'
+      ? (language === 'en' ? 'special day' : 'özel gün')
+      : (language === 'en' ? 'birthday' : 'doğum günü');
 
   const saveSizes = async () => {
     try {
@@ -262,7 +276,7 @@ export const ContactDetailScreen: React.FC = () => {
       setEditingSizes(false);
     } catch (e) {
       haptic('medium');
-      Alert.alert('Kaydedilemedi', e instanceof Error ? e.message : String(e));
+      Alert.alert(language === 'en' ? 'Could not save' : 'Kaydedilemedi', e instanceof Error ? e.message : String(e));
     }
   };
 
@@ -279,14 +293,17 @@ export const ContactDetailScreen: React.FC = () => {
       setShowUrlInput(false);
     } catch (e) {
       haptic('medium');
-      Alert.alert('Eklenemedi', e instanceof Error ? e.message : String(e));
+      Alert.alert(language === 'en' ? 'Could not add' : 'Eklenemedi', e instanceof Error ? e.message : String(e));
     }
   };
 
   const handleAddHistory = async () => {
     if (!histTitle.trim()) {
       haptic('medium');
-      Alert.alert('Eksik bilgi', 'Hediye başlığı gerekli.');
+      Alert.alert(
+        language === 'en' ? 'Missing info' : 'Eksik bilgi',
+        language === 'en' ? 'Gift name is required.' : 'Hediye başlığı gerekli.'
+      );
       return;
     }
     try {
@@ -299,23 +316,27 @@ export const ContactDetailScreen: React.FC = () => {
       setShowAddHistory(false);
     } catch (e) {
       haptic('medium');
-      Alert.alert('Hata', e instanceof Error ? e.message : String(e));
+      Alert.alert(language === 'en' ? 'Error' : 'Hata', e instanceof Error ? e.message : String(e));
     }
   };
 
   const confirmDelete = () => {
     haptic('medium');
-    Alert.alert(`${c.name} silinsin mi?`, 'Kişi ve tüm hediye notları kalıcı olarak silinir.', [
-      { text: 'Vazgeç', style: 'cancel' },
-      {
-        text: 'Sil',
-        style: 'destructive',
-        onPress: async () => {
-          await deleteContact(c.id);
-          selectContact(null);
+    Alert.alert(
+      t('deleteConfirmTitle', { name: c.name }),
+      t('deleteConfirmMsg'),
+      [
+        { text: t('cancel'), style: 'cancel' },
+        {
+          text: t('delete'),
+          style: 'destructive',
+          onPress: async () => {
+            await deleteContact(c.id);
+            selectContact(null);
+          },
         },
-      },
-    ]);
+      ]
+    );
   };
 
   const openUrl = async (url: string | null) => {
@@ -324,7 +345,7 @@ export const ContactDetailScreen: React.FC = () => {
       const validUrl = url.startsWith('http://') || url.startsWith('https://') ? url : `https://${url}`;
       await Linking.openURL(validUrl);
     } catch {
-      Alert.alert('Açılamadı', 'Bağlantı açılamıyor: ' + url);
+      Alert.alert(language === 'en' ? 'Could not open' : 'Açılamadı', (language === 'en' ? 'Cannot open link: ' : 'Bağlantı açılamıyor: ') + url);
     }
   };
 
@@ -350,14 +371,14 @@ export const ContactDetailScreen: React.FC = () => {
         >
           {/* Üst Navigasyon & Düzenle Butonu */}
           <View style={styles.topNavRow}>
-            <BackLink onPress={() => selectContact(null)} label="Kişiler" color={colors.ink} />
+            <BackLink onPress={() => selectContact(null)} label={t('backToContacts')} color={colors.ink} />
             <PressableScale
               onPress={() => setIsEditModalOpen(true)}
               hitSlop={12}
               style={[styles.editBtn, { borderColor: colors.hairline }]}
             >
               <Feather name="edit-2" size={14} color={colors.ink} />
-              <Text style={[styles.editBtnText, { color: colors.ink }]}>Düzenle</Text>
+              <Text style={[styles.editBtnText, { color: colors.ink }]}>{t('edit')}</Text>
             </PressableScale>
           </View>
 
@@ -365,11 +386,11 @@ export const ContactDetailScreen: React.FC = () => {
           <View style={{ marginTop: space.xl }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
               <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
-                {(TIER_LABEL[c.priority_tier] || 'Arkadaş')}  ·  {formatEventDate(c.next_birthday_date)}
+                {getTierLabel(c.priority_tier, language)}  ·  {formatEventDate(c.next_birthday_date, language)}
               </Text>
               {c.zodiac_sign?.symbol && c.zodiac_sign?.name ? (
                 <Text style={[type.eyebrow, { color: colors.accent }]}>
-                  ·  {c.zodiac_sign.symbol} {c.zodiac_sign.name}
+                  ·  {c.zodiac_sign.symbol} {getZodiacName(c.zodiac_sign.name, language)}
                 </Text>
               ) : null}
             </View>
@@ -382,11 +403,11 @@ export const ContactDetailScreen: React.FC = () => {
           <View style={styles.figures}>
             <View style={styles.figure}>
               {days === 0 ? (
-                <Text style={[styles.bigNumber, { color: colors.accent, fontStyle: 'italic', fontSize: 40 }]}>Bugün</Text>
+                <Text style={[styles.bigNumber, { color: colors.accent, fontStyle: 'italic', fontSize: 40 }]}>{t('today')}</Text>
               ) : (
                 <Text style={[styles.bigNumber, { color: colors.ink }, imminent && { color: colors.accent }]}>{days}</Text>
               )}
-              <Text style={[styles.figureLabel, { color: colors.inkMuted }]}>{days === 0 ? eventLabel : 'gün kaldı'}</Text>
+              <Text style={[styles.figureLabel, { color: colors.inkMuted }]}>{days === 0 ? eventLabel : t('daysLeft')}</Text>
             </View>
             <View style={[styles.vRule, { backgroundColor: colors.hairline }]} />
             <View style={styles.figure}>
@@ -394,9 +415,9 @@ export const ContactDetailScreen: React.FC = () => {
               <Text style={[styles.figureLabel, { color: colors.inkMuted }]}>
                 {c.upcoming_age != null
                   ? c.event_type === 'anniversary'
-                    ? `${c.upcoming_age}. yıldönümü`
-                    : `${c.upcoming_age} yaşına giriyor`
-                  : 'yaş bilinmiyor'}
+                    ? t('upcomingAnniversary', { age: c.upcoming_age })
+                    : t('upcomingAgeTurns', { age: c.upcoming_age })
+                  : t('ageUnknown')}
               </Text>
             </View>
           </View>
@@ -405,9 +426,9 @@ export const ContactDetailScreen: React.FC = () => {
           {isGiftActive && hasBudget && (
             <View style={[styles.budgetCard, { backgroundColor: colors.bone, borderColor: colors.hairline }]}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Text style={[type.eyebrow, { color: colors.inkMuted }]}>Hediye Bütçesi</Text>
+                <Text style={[type.eyebrow, { color: colors.inkMuted }]}>{t('giftBudget')}</Text>
                 <Text style={[styles.budgetNumbers, { color: colors.ink }]}>
-                  {spent.toLocaleString('tr-TR')} TL / <Text style={{ color: colors.inkMuted }}>{targetBudgetNum.toLocaleString('tr-TR')} TL</Text>
+                  {spent.toLocaleString(language === 'en' ? 'en-US' : 'tr-TR')} {language === 'en' ? '' : 'TL'} / <Text style={{ color: colors.inkMuted }}>{targetBudgetNum.toLocaleString(language === 'en' ? 'en-US' : 'tr-TR')} {language === 'en' ? '' : 'TL'}</Text>
                 </Text>
               </View>
               <View style={[styles.budgetTrack, { backgroundColor: colors.stone }]}>
@@ -422,37 +443,66 @@ export const ContactDetailScreen: React.FC = () => {
           {isGiftActive && (
             <View style={[styles.sectionRow, { borderTopColor: colors.hairline, borderBottomColor: colors.hairline }]}>
               <View>
-                <Text style={[type.eyebrow, { color: colors.inkMuted }]}>Hediye Durumu</Text>
-                <Text style={[type.meta, { marginTop: 4, color: colors.inkMuted }]}>Dokunarak ilerlet</Text>
+                <Text style={[type.eyebrow, { color: colors.inkMuted }]}>{t('giftStatus')}</Text>
+                <Text style={[type.meta, { marginTop: 4, color: colors.inkMuted }]}>{t('tapToCycle')}</Text>
               </View>
               <GiftStatusSwitch status={c.gift_status} onCycle={() => cycleGiftStatus(c.id)} />
             </View>
           )}
 
+          {/* Hatırlatma Planı */}
+          <PressableScale
+            onPress={() => {
+              haptic('light');
+              setIsEditModalOpen(true);
+            }}
+            style={[
+              styles.sectionRow,
+              {
+                borderTopWidth: isGiftActive ? 0 : hairlineWidth,
+                borderTopColor: colors.hairline,
+                borderBottomColor: colors.hairline,
+              },
+            ]}
+          >
+            <View style={{ flex: 1, paddingRight: space.md }}>
+              <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
+                {language === 'en' ? 'Reminder Schedule' : 'Hatırlatma Planı'}
+              </Text>
+              <Text style={[type.meta, { marginTop: 4, color: colors.ink }]}>
+                {formatContactReminderSummary(c, language)}
+              </Text>
+            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <Feather name="bell" size={14} color={colors.accent} />
+              <Feather name="chevron-right" size={16} color={colors.inkFaint} />
+            </View>
+          </PressableScale>
+
           {/* Bedenler */}
           {isGiftActive && (
             <>
               <View style={[styles.sectionHead, { borderBottomColor: colors.hairline }]}>
-                <Text style={[type.eyebrow, { color: colors.inkMuted }]}>Bedenler</Text>
+                <Text style={[type.eyebrow, { color: colors.inkMuted }]}>{t('sizes')}</Text>
                 <PressableScale
                   onPress={() => (editingSizes ? saveSizes() : setEditingSizes(true))}
                   hapticProfile={editingSizes ? 'none' : 'light'}
                   hitSlop={12}
                 >
-                  <Text style={[styles.action, { color: colors.accent }]}>{editingSizes ? 'Kaydet' : 'Düzenle'}</Text>
+                  <Text style={[styles.action, { color: colors.accent }]}>{editingSizes ? t('save') : t('edit')}</Text>
                 </PressableScale>
               </View>
               {editingSizes ? (
                 <View style={styles.sizeEdit}>
-                  <SizeInput label="Üst" value={clothingInput} onChangeText={setClothingInput} placeholder="L" colors={colors} />
-                  <SizeInput label="Ayakkabı" value={shoesInput} onChangeText={setShoesInput} placeholder="43" colors={colors} />
+                  <SizeInput label={t('topSize')} value={clothingInput} onChangeText={setClothingInput} placeholder="L" colors={colors} />
+                  <SizeInput label={t('shoeSize')} value={shoesInput} onChangeText={setShoesInput} placeholder="43" colors={colors} />
                 </View>
               ) : (
                 <Text style={[styles.sizes, { color: colors.ink }]}>
-                  <Text style={[styles.sizeKey, { color: colors.inkMuted }]}>ÜST </Text>
+                  <Text style={[styles.sizeKey, { color: colors.inkMuted }]}>{t('topSize').toUpperCase()} </Text>
                   {c.clothing_size || '—'}
                   <Text style={[styles.sizeSep, { color: colors.inkFaint }]}>{'   •   '}</Text>
-                  <Text style={[styles.sizeKey, { color: colors.inkMuted }]}>AYAKKABI </Text>
+                  <Text style={[styles.sizeKey, { color: colors.inkMuted }]}>{t('shoes').toUpperCase()} </Text>
                   {c.shoe_size || '—'}
                 </Text>
               )}
@@ -462,40 +512,43 @@ export const ContactDetailScreen: React.FC = () => {
           {/* Hediye Fikirleri (Bağlantı Açılabilir) */}
           {isGiftActive && (
             <TagSection
-              title="Hediye fikirleri"
+              title={t('giftIdeas')}
               tags={tagsOf('wishlist_item')}
-              empty="Henüz bir fikir yok."
+              empty={t('noGiftIdeas')}
               onRemove={removeTag}
               onOpenUrl={openUrl}
               colors={colors}
+              t={t}
             />
           )}
           <TagSection
-            title="Zevkler"
+            title={t('likes')}
             tags={tagsOf('like')}
-            empty="Henüz bir şey eklenmedi."
+            empty={t('noLikes')}
             onRemove={removeTag}
             colors={colors}
+            t={t}
           />
           <TagSection
-            title="Hoşlanmadıkları"
+            title={t('dislikes')}
             tags={tagsOf('dislike')}
-            empty="Henüz bir şey eklenmedi."
+            empty={t('noDislikes')}
             onRemove={removeTag}
             colors={colors}
+            t={t}
           />
 
           {/* Geçmiş Yıllar Hediyeleri */}
           {isGiftActive && (
             <View style={{ marginTop: space.xl }}>
               <View style={[styles.sectionHead, { borderBottomColor: colors.hairline }]}>
-                <Text style={[type.eyebrow, { color: colors.inkMuted }]}>Geçmiş Hediyeler</Text>
+                <Text style={[type.eyebrow, { color: colors.inkMuted }]}>{t('pastGifts')}</Text>
                 <PressableScale
                   onPress={() => setShowAddHistory(!showAddHistory)}
                   hitSlop={10}
                 >
                   <Text style={[styles.action, { color: colors.accent }]}>
-                    {showAddHistory ? 'Kapat' : '+ Hediye Ekle'}
+                    {showAddHistory ? t('close') : t('addPastGift')}
                   </Text>
                 </PressableScale>
               </View>
@@ -514,7 +567,7 @@ export const ContactDetailScreen: React.FC = () => {
                     <TextInput
                       value={histTitle}
                       onChangeText={setHistTitle}
-                      placeholder="Alınan hediye adı..."
+                      placeholder={t('pastGiftNamePlaceholder')}
                       placeholderTextColor={colors.inkFaint}
                       style={[styles.histTitleInput, { color: colors.ink, borderBottomColor: colors.ink }]}
                     />
@@ -523,7 +576,7 @@ export const ContactDetailScreen: React.FC = () => {
                     <TextInput
                       value={histPrice}
                       onChangeText={setHistPrice}
-                      placeholder="Tutar (TL)"
+                      placeholder={t('amountPlaceholder')}
                       placeholderTextColor={colors.inkFaint}
                       keyboardType="numeric"
                       style={[styles.histPriceInput, { color: colors.ink, borderBottomColor: colors.ink }]}
@@ -532,7 +585,7 @@ export const ContactDetailScreen: React.FC = () => {
                       onPress={handleAddHistory}
                       style={[styles.histSaveBtn, { backgroundColor: colors.ink }]}
                     >
-                      <Text style={[styles.histSaveBtnText, { color: colors.canvas }]}>Kaydet</Text>
+                      <Text style={[styles.histSaveBtnText, { color: colors.canvas }]}>{t('save')}</Text>
                     </PressableScale>
                   </View>
                 </View>
@@ -546,7 +599,7 @@ export const ContactDetailScreen: React.FC = () => {
                       <Text style={[styles.historyTitle, { color: colors.ink }]}>{hist.title}</Text>
                       {hist.price != null && !isNaN(Number(hist.price)) && (
                         <Text style={[type.meta, { color: colors.inkMuted, fontSize: 12 }]}>
-                          {Number(hist.price).toLocaleString('tr-TR')} TL
+                          {Number(hist.price).toLocaleString(language === 'en' ? 'en-US' : 'tr-TR')} {language === 'en' ? '' : 'TL'}
                         </Text>
                       )}
                     </View>
@@ -556,14 +609,14 @@ export const ContactDetailScreen: React.FC = () => {
                   </View>
                 ))
               ) : (
-                <Text style={[styles.empty, { color: colors.inkFaint }]}>Kayıtlı geçmiş hediye yok.</Text>
+                <Text style={[styles.empty, { color: colors.inkFaint }]}>{t('noPastGifts')}</Text>
               )}
             </View>
           )}
 
           {/* Kişiyi Sil */}
           <PressableScale onPress={confirmDelete} hapticProfile="none" style={styles.danger} hitSlop={8}>
-            <Text style={[styles.dangerText, { color: colors.accent }]}>Kişiyi sil</Text>
+            <Text style={[styles.dangerText, { color: colors.accent }]}>{t('deleteContact')}</Text>
           </PressableScale>
           <View style={{ height: space.xl }} />
         </ScrollView>
@@ -571,12 +624,12 @@ export const ContactDetailScreen: React.FC = () => {
         {/* Hızlı ekleme Barı */}
         <View style={[styles.composer, { backgroundColor: colors.canvas, borderTopColor: colors.hairline, paddingBottom: composerBottomPadding }]}>
           <View style={styles.composerTypes}>
-            {availableComposerTypes.map((t) => (
-              <PressableScale key={t.key} onPress={() => setDraftType(t.key)} hapticProfile="selection" scaleTo={0.94} style={styles.composerType}>
-                <Text style={[styles.composerTypeText, { color: colors.inkFaint }, draftType === t.key && { color: colors.ink }]}>
-                  {t.label}
+            {availableComposerTypes.map((item) => (
+              <PressableScale key={item.key} onPress={() => setDraftType(item.key)} hapticProfile="selection" scaleTo={0.94} style={styles.composerType}>
+                <Text style={[styles.composerTypeText, { color: colors.inkFaint }, draftType === item.key && { color: colors.ink }]}>
+                  {item.label}
                 </Text>
-                <View style={[styles.tierLine, draftType === t.key && { backgroundColor: colors.accent }]} />
+                <View style={[styles.tierLine, draftType === item.key && { backgroundColor: colors.accent }]} />
               </PressableScale>
             ))}
           </View>
@@ -585,7 +638,7 @@ export const ContactDetailScreen: React.FC = () => {
             <TextInput
               value={draftUrl}
               onChangeText={setDraftUrl}
-              placeholder="Web linki (https://...)"
+              placeholder={t('webLinkPlaceholder')}
               placeholderTextColor={colors.inkFaint}
               selectionColor={colors.accent}
               autoCapitalize="none"
@@ -609,12 +662,12 @@ export const ContactDetailScreen: React.FC = () => {
               onChangeText={setDraft}
               onSubmitEditing={submitDraft}
               returnKeyType="done"
-              placeholder={getComposerPlaceholder(draftType, c.name)}
+              placeholder={getComposerPlaceholder(draftType, c.name, language)}
               placeholderTextColor={colors.inkFaint}
               selectionColor={colors.accent}
               style={[styles.composerInput, { color: colors.ink, borderBottomColor: colors.ink }]}
             />
-            <PressableScale onPress={submitDraft} hapticProfile="none" hitSlop={10} style={[styles.send, { backgroundColor: colors.ink }]} accessibilityLabel="Ekle">
+            <PressableScale onPress={submitDraft} hapticProfile="none" hitSlop={10} style={[styles.send, { backgroundColor: colors.ink }]} accessibilityLabel={t('addTagBtn')}>
               <Feather name="arrow-up" size={18} color={colors.canvas} />
             </PressableScale>
           </View>
@@ -630,8 +683,8 @@ export const ContactDetailScreen: React.FC = () => {
   );
 };
 
-const BackLink: React.FC<{ onPress: () => void; label?: string; color: string }> = ({ onPress, label = 'Kişiler', color }) => (
-  <PressableScale onPress={onPress} hitSlop={12} scaleTo={0.94} style={styles.back} accessibilityRole="button" accessibilityLabel="Geri">
+const BackLink: React.FC<{ onPress: () => void; label?: string; color: string }> = ({ onPress, label = 'Contacts', color }) => (
+  <PressableScale onPress={onPress} hitSlop={12} scaleTo={0.94} style={styles.back} accessibilityRole="button" accessibilityLabel={label}>
     <Feather name="arrow-left" size={18} color={color} />
     <Text style={[styles.backText, { color }]}>{label}</Text>
   </PressableScale>
@@ -645,7 +698,7 @@ const SizeInput: React.FC<{ label: string; value: string; onChangeText: (t: stri
   colors,
 }) => (
   <View style={{ flex: 1 }}>
-    <Text style={[styles.sizeKey, { color: colors.inkMuted }]}>{label.toLocaleUpperCase('tr-TR')}</Text>
+    <Text style={[styles.sizeKey, { color: colors.inkMuted }]}>{label.toUpperCase()}</Text>
     <TextInput
       value={value}
       onChangeText={onChangeText}
@@ -657,6 +710,120 @@ const SizeInput: React.FC<{ label: string; value: string; onChangeText: (t: stri
   </View>
 );
 
+const TagRowItem: React.FC<{
+  tag: GiftTag;
+  index: number;
+  onRemove: (id: string) => void;
+  onOpenUrl?: (url: string | null) => void;
+  colors: any;
+  t: (key: any, params?: any) => string;
+}> = ({ tag, index, onRemove, onOpenUrl, colors, t }) => {
+  const [expanded, setExpanded] = useState(false);
+  const [isExpandable, setIsExpandable] = useState(
+    () => tag.title.length > 55 || tag.title.includes('\n')
+  );
+
+  useEffect(() => {
+    setIsExpandable(tag.title.length > 55 || tag.title.includes('\n'));
+  }, [tag.title]);
+
+  const toggleExpand = () => {
+    haptic('light');
+    setExpanded((prev) => !prev);
+  };
+
+  return (
+    <Animated.View
+      entering={FadeInDown.duration(220)}
+      exiting={FadeOutLeft.duration(180)}
+      layout={LinearTransition.springify().damping(18)}
+      style={[styles.tagRow, { borderBottomColor: colors.hairline }]}
+    >
+      <Text style={[styles.tagIndex, { color: colors.inkFaint }]}>{String(index + 1).padStart(2, '0')}</Text>
+      <View style={{ flex: 1, marginRight: space.md, position: 'relative' }}>
+        {/* Hidden measurement text to detect if content exceeds 2 lines on any display */}
+        <Text
+          style={[
+            styles.tagTitle,
+            {
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              opacity: 0,
+              zIndex: -1,
+            },
+          ]}
+          pointerEvents="none"
+          aria-hidden={true}
+          onTextLayout={(e) => {
+            const lines = e.nativeEvent.lines.length;
+            setIsExpandable(lines > 2);
+          }}
+        >
+          {tag.title}
+        </Text>
+
+        {/* Visible text - tapping toggles expansion if expandable */}
+        <Pressable
+          onPress={isExpandable ? toggleExpand : undefined}
+          disabled={!isExpandable}
+          accessibilityRole={isExpandable ? 'button' : undefined}
+          accessibilityLabel={tag.title}
+          accessibilityHint={isExpandable ? (expanded ? t('readLess') : t('readMore')) : undefined}
+        >
+          <Text style={[styles.tagTitle, { color: colors.ink }]} numberOfLines={expanded ? undefined : 2}>
+            {tag.title}
+          </Text>
+        </Pressable>
+
+        {/* WhatsApp-style "Devamını oku" / "Daha az" button */}
+        {isExpandable && (
+          <PressableScale
+            onPress={toggleExpand}
+            hapticProfile="light"
+            hitSlop={8}
+            scaleTo={0.96}
+            style={styles.readMoreBtn}
+            accessibilityRole="button"
+            accessibilityLabel={expanded ? t('readLess') : t('readMore')}
+          >
+            <Text style={[styles.readMoreText, { color: colors.accent }]}>
+              {expanded ? t('readLess') : t('readMore')}
+            </Text>
+            <Feather
+              name={expanded ? 'chevron-up' : 'chevron-down'}
+              size={12}
+              color={colors.accent}
+              style={{ marginTop: 1 }}
+            />
+          </PressableScale>
+        )}
+
+        {typeof tag.url === 'string' && tag.url.trim().length > 0 && (
+          <PressableScale onPress={() => onOpenUrl && onOpenUrl(tag.url)} style={styles.tagLinkRow}>
+            <Feather name="external-link" size={12} color={colors.accent} />
+            <Text style={[styles.tagLinkText, { color: colors.accent }]} numberOfLines={1}>
+              {tag.url.replace(/^https?:\/\//, '')}
+            </Text>
+          </PressableScale>
+        )}
+      </View>
+      <PressableScale
+        onPress={() => onRemove(tag.id)}
+        hapticProfile="light"
+        hitSlop={14}
+        scaleTo={0.8}
+        style={styles.tagDeleteBtn}
+        accessibilityRole="button"
+        accessibilityLabel={`${tag.title}`}
+      >
+        <Feather name="x" size={16} color={colors.inkFaint} />
+      </PressableScale>
+    </Animated.View>
+  );
+};
+
 const TagSection: React.FC<{
   title: string;
   tags?: GiftTag[];
@@ -664,7 +831,8 @@ const TagSection: React.FC<{
   onRemove: (id: string) => void;
   onOpenUrl?: (url: string | null) => void;
   colors: any;
-}> = ({ title, tags = [], empty, onRemove, onOpenUrl, colors }) => {
+  t: (key: any, params?: any) => string;
+}> = ({ title, tags = [], empty, onRemove, onOpenUrl, colors, t }) => {
   const safeTags = tags || [];
   return (
     <View>
@@ -676,36 +844,15 @@ const TagSection: React.FC<{
         <Text style={[styles.empty, { color: colors.inkFaint }]}>{empty}</Text>
       ) : (
         safeTags.map((tag, i) => (
-          <Animated.View
+          <TagRowItem
             key={tag.id}
-            entering={FadeInDown.duration(220)}
-            exiting={FadeOutLeft.duration(180)}
-            layout={LinearTransition.springify().damping(18)}
-            style={[styles.tagRow, { borderBottomColor: colors.hairline }]}
-          >
-            <Text style={[styles.tagIndex, { color: colors.inkFaint }]}>{String(i + 1).padStart(2, '0')}</Text>
-            <View style={{ flex: 1, paddingRight: space.md }}>
-              <Text style={[styles.tagTitle, { color: colors.ink }]} numberOfLines={2}>{tag.title}</Text>
-              {typeof tag.url === 'string' && tag.url.trim().length > 0 && (
-                <PressableScale onPress={() => onOpenUrl && onOpenUrl(tag.url)} style={styles.tagLinkRow}>
-                  <Feather name="external-link" size={12} color={colors.accent} />
-                  <Text style={[styles.tagLinkText, { color: colors.accent }]} numberOfLines={1}>
-                    {tag.url.replace(/^https?:\/\//, '')}
-                  </Text>
-                </PressableScale>
-              )}
-            </View>
-            <PressableScale
-              onPress={() => onRemove(tag.id)}
-              hapticProfile="light"
-              hitSlop={14}
-              scaleTo={0.8}
-              accessibilityRole="button"
-              accessibilityLabel={`${tag.title} sil`}
-            >
-              <Feather name="x" size={16} color={colors.inkFaint} />
-            </PressableScale>
-          </Animated.View>
+            tag={tag}
+            index={i}
+            onRemove={onRemove}
+            onOpenUrl={onOpenUrl}
+            colors={colors}
+            t={t}
+          />
         ))
       )}
     </View>
@@ -755,112 +902,107 @@ const styles = StyleSheet.create({
   sectionHead: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'baseline',
+    alignItems: 'center',
     marginTop: space.xl,
-    paddingBottom: space.sm,
+    paddingBottom: space.xs,
     borderBottomWidth: hairlineWidth,
   },
-  action: { fontFamily: fonts.sans, fontSize: 13, letterSpacing: 0.4 },
-  count: { fontFamily: fonts.serif, fontSize: 14 },
-  sizes: { fontFamily: fonts.serif, fontSize: 24, lineHeight: 32, marginTop: space.md },
-  sizeKey: { fontFamily: fonts.sans, fontSize: 11, letterSpacing: 1.6 },
-  sizeSep: {},
+  count: { fontFamily: fonts.sans, fontSize: 12 },
+  action: { fontFamily: fonts.sans, fontSize: 12, letterSpacing: 0.3 },
   sizeEdit: { flexDirection: 'row', gap: space.lg, marginTop: space.md },
-  sizeInput: {
-    fontFamily: fonts.serif,
-    fontSize: 22,
-    paddingVertical: space.sm,
-    borderBottomWidth: 1,
-  },
-  empty: { fontFamily: fonts.serif, fontStyle: 'italic', fontSize: 15, paddingVertical: space.md },
+  sizeInput: { fontFamily: fonts.serif, fontSize: 18, borderBottomWidth: 1, paddingVertical: 4 },
+  sizes: { fontFamily: fonts.serif, fontSize: 16, marginTop: space.md },
+  sizeKey: { fontFamily: fonts.sans, fontSize: 10, letterSpacing: 1.2 },
+  sizeSep: { fontSize: 10 },
   tagRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     paddingVertical: 14,
     borderBottomWidth: hairlineWidth,
   },
-  tagIndex: { width: 32, fontFamily: fonts.serif, fontStyle: 'italic', fontSize: 13 },
-  tagTitle: { fontFamily: fonts.serif, fontSize: 18, lineHeight: 26 },
-  tagLinkRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
-  tagLinkText: { fontFamily: fonts.sans, fontSize: 12, textDecorationLine: 'underline' },
-  addHistoryPanel: {
-    padding: space.md,
-    borderRadius: 6,
-    borderWidth: hairlineWidth,
-    marginVertical: space.md,
-  },
-  histYearInput: { width: 60, fontFamily: fonts.serif, fontSize: 16, borderBottomWidth: 1, paddingVertical: 4 },
-  histTitleInput: { flex: 1, fontFamily: fonts.serif, fontSize: 16, borderBottomWidth: 1, paddingVertical: 4 },
-  histPriceInput: { width: 90, fontFamily: fonts.serif, fontSize: 14, borderBottomWidth: 1, paddingVertical: 4 },
-  histSaveBtn: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: 4 },
-  histSaveBtnText: { fontFamily: fonts.sans, fontSize: 12 },
-  historyRow: {
+  tagIndex: { width: 32, fontFamily: fonts.sans, fontSize: 11, letterSpacing: 1, marginTop: 4 },
+  tagTitle: { fontFamily: fonts.serif, fontSize: 17, lineHeight: 22 },
+  readMoreBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: space.md,
-    borderBottomWidth: hairlineWidth,
+    alignSelf: 'flex-start',
+    gap: 4,
+    marginTop: 6,
+    paddingVertical: 2,
   },
-  historyYear: { fontFamily: fonts.serif, fontSize: 16, width: 45 },
-  historyTitle: { fontFamily: fonts.serif, fontSize: 16 },
-  danger: { alignSelf: 'flex-start', marginTop: space.xxl },
-  dangerText: { fontFamily: fonts.sans, fontSize: 13, letterSpacing: 0.4, textDecorationLine: 'underline' },
+  readMoreText: {
+    fontFamily: fonts.sans,
+    fontSize: 12,
+    letterSpacing: 0.3,
+    fontWeight: '600',
+  },
+  tagLinkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 6,
+  },
+  tagLinkText: {
+    fontFamily: fonts.sans,
+    fontSize: 12,
+    textDecorationLine: 'underline',
+  },
+  tagDeleteBtn: {
+    marginTop: 3,
+  },
+  empty: { ...type.meta, marginTop: space.md },
+  danger: { marginTop: space.xxl, alignSelf: 'flex-start', paddingVertical: space.sm },
+  dangerText: { fontFamily: fonts.sans, fontSize: 13, letterSpacing: 0.4 },
   composer: {
     paddingHorizontal: space.lg,
-    paddingTop: 6,
+    paddingTop: space.sm,
     borderTopWidth: hairlineWidth,
   },
   composerTypes: { flexDirection: 'row' },
-  composerType: { marginRight: space.lg, paddingVertical: 6 },
+  composerType: { marginRight: space.lg, paddingVertical: space.xs },
   composerTypeText: { fontFamily: fonts.sans, fontSize: 12, letterSpacing: 0.4 },
   tierLine: { height: 2, marginTop: 4, backgroundColor: 'transparent' },
-  composerRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  linkToggle: { padding: 8, borderRadius: 4 },
+  composerRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: space.xs },
+  linkToggle: {
+    padding: 8,
+    borderRadius: 4,
+  },
   urlInput: {
     fontFamily: fonts.sans,
     fontSize: 13,
-    paddingVertical: 4,
-    borderBottomWidth: 1,
+    paddingVertical: 6,
+    borderBottomWidth: hairlineWidth,
     marginBottom: 4,
   },
-  composerInput: {
-    flex: 1,
-    fontFamily: fonts.serif,
-    fontSize: 18,
-    paddingTop: space.xs,
-    paddingBottom: 4,
-    borderBottomWidth: 1,
-  },
-  send: {
-    width: 36,
-    height: 36,
-    borderRadius: 4,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  composerInput: { flex: 1, fontFamily: fonts.serif, fontSize: 17, borderBottomWidth: 1, paddingVertical: space.xs },
+  send: { width: 34, height: 34, borderRadius: 17, justifyContent: 'center', alignItems: 'center' },
   searchWrap: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.sm,
-    borderRadius: 6,
     paddingHorizontal: space.md,
     paddingVertical: Platform.OS === 'ios' ? 10 : 6,
-    marginTop: space.lg,
-    marginBottom: space.xs,
+    borderRadius: 8,
+    marginTop: space.md,
+  },
+  searchInput: {
+    flex: 1,
+    fontFamily: fonts.sans,
+    fontSize: 14,
+    padding: 0,
   },
   quickActionsBar: {
     flexDirection: 'row',
     gap: space.sm,
-    marginBottom: space.sm,
+    marginTop: space.sm,
   },
   quickActionPill: {
-    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
     gap: 6,
+    paddingHorizontal: 12,
     paddingVertical: 8,
-    paddingHorizontal: 10,
-    borderRadius: 6,
+    borderRadius: 20,
     borderWidth: hairlineWidth,
   },
   quickActionText: {
@@ -868,35 +1010,28 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '500',
   },
-  searchInput: {
-    flex: 1,
-    fontFamily: fonts.sans,
-    fontSize: 15,
-    padding: 0,
-  },
   directoryRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: space.md,
+    paddingVertical: 14,
     borderBottomWidth: hairlineWidth,
   },
   eventBadge: {
     fontFamily: fonts.sans,
     fontSize: 10,
-    letterSpacing: 0.8,
+    fontWeight: '600',
     textTransform: 'uppercase',
+    letterSpacing: 0.8,
     borderWidth: 1,
-    paddingHorizontal: 6,
+    paddingHorizontal: 5,
     paddingVertical: 1,
     borderRadius: 3,
   },
   fabWrap: {
     position: 'absolute',
-    left: 0,
-    right: 0,
     bottom: space.lg,
-    alignItems: 'center',
+    right: space.lg,
   },
   fab: {
     flexDirection: 'row',
@@ -911,5 +1046,59 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 3 },
     elevation: 4,
   },
-  fabText: { fontFamily: fonts.sans, fontSize: 14, letterSpacing: 0.6 },
+  fabText: { fontFamily: fonts.sans, fontSize: 13, letterSpacing: 0.6 },
+  addHistoryPanel: {
+    padding: space.md,
+    borderRadius: 6,
+    borderWidth: hairlineWidth,
+    marginTop: space.sm,
+    marginBottom: space.sm,
+  },
+  histYearInput: {
+    width: 60,
+    fontFamily: fonts.sans,
+    fontSize: 14,
+    borderBottomWidth: 1,
+    paddingVertical: 4,
+  },
+  histTitleInput: {
+    flex: 1,
+    fontFamily: fonts.serif,
+    fontSize: 15,
+    borderBottomWidth: 1,
+    paddingVertical: 4,
+  },
+  histPriceInput: {
+    flex: 1,
+    fontFamily: fonts.sans,
+    fontSize: 14,
+    borderBottomWidth: 1,
+    paddingVertical: 4,
+  },
+  histSaveBtn: {
+    paddingHorizontal: space.md,
+    paddingVertical: 8,
+    borderRadius: 4,
+  },
+  histSaveBtnText: {
+    fontFamily: fonts.sans,
+    fontSize: 12,
+    letterSpacing: 0.4,
+  },
+  historyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: space.sm,
+    borderBottomWidth: hairlineWidth,
+  },
+  historyYear: {
+    fontFamily: fonts.sans,
+    fontSize: 13,
+    fontWeight: '600',
+    width: 44,
+  },
+  historyTitle: {
+    fontFamily: fonts.serif,
+    fontSize: 14,
+  },
 });

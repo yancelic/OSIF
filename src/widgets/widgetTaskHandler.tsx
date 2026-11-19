@@ -9,19 +9,23 @@ import { getAllContactsSortedByUpcoming } from '../database';
 import { ContactWithDetails } from '../types';
 import { OSIFWidget, WidgetContactItem } from './OSIFWidget';
 
+function mapToWidgetContacts(list: ContactWithDetails[]): WidgetContactItem[] {
+  return list
+    .map((c: ContactWithDetails) => ({
+      id: c.id,
+      name: c.name,
+      days: c.days_until_next_birthday ?? 999,
+      age: c.upcoming_age,
+      giftStatus: c.gift_status,
+      buyGift: c.buy_gift ?? 1,
+    }))
+    .slice(0, 3);
+}
+
 export async function fetchTopUpcomingWidgetContacts(): Promise<WidgetContactItem[]> {
   try {
     const list: ContactWithDetails[] = await getAllContactsSortedByUpcoming();
-    return list
-      .map((c: ContactWithDetails) => ({
-        id: c.id,
-        name: c.name,
-        days: c.days_until_next_birthday ?? 999,
-        age: c.upcoming_age,
-        giftStatus: c.gift_status,
-        buyGift: c.buy_gift ?? 1,
-      }))
-      .slice(0, 3);
+    return mapToWidgetContacts(list);
   } catch {
     return [];
   }
@@ -45,11 +49,14 @@ export async function widgetTaskHandler(props: WidgetTaskHandlerProps): Promise<
 
 /**
  * Uygulama içindeki kişiler güncellendiğinde widget'ı anında yeniler.
+ * İsteğe bağlı olarak zaten okunmuş kişi listesini alarak fazladan SQLite sorgusunu önler.
  */
-export async function refreshAppWidget(): Promise<void> {
+export async function refreshAppWidget(contactsList?: ContactWithDetails[]): Promise<void> {
   if (Platform.OS !== 'android') return;
   try {
-    const contacts = await fetchTopUpcomingWidgetContacts();
+    const contacts = contactsList
+      ? mapToWidgetContacts(contactsList)
+      : await fetchTopUpcomingWidgetContacts();
     await requestWidgetUpdate({
       widgetName: 'OSIFWidget',
       renderWidget: () => <OSIFWidget contacts={contacts} />,

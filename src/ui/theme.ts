@@ -43,6 +43,7 @@ export function getThemeColors(mode: ThemeMode = 'light'): ThemeColors {
 export const fonts = {
   serif: Platform.select({ ios: 'Georgia', default: 'serif' }) as string,
   sans: Platform.select({ ios: 'System', default: 'sans-serif' }) as string,
+  mono: Platform.select({ ios: 'Courier', default: 'monospace' }) as string,
 };
 
 export const space = { xs: 4, sm: 8, md: 16, lg: 24, xl: 32, xxl: 56 } as const;

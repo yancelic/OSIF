@@ -104,6 +104,96 @@ function formatDateInput(text, config = { order: 'DMY', separator: '.' }, refere
   }
 }
 
+function parseDateInput(value, order = 'DMY') {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+
+  const parts = trimmed.split(/[.\-/ ]+/).filter(Boolean);
+
+  let year = null;
+  let month;
+  let day;
+
+  if (parts.length === 2) {
+    year = null;
+    if (order === 'MDY' || order === 'YMD') {
+      month = Number(parts[0]);
+      day = Number(parts[1]);
+    } else {
+      day = Number(parts[0]);
+      month = Number(parts[1]);
+    }
+  } else if (parts.length === 3) {
+    if (parts[0].length === 4) {
+      year = Number(parts[0]);
+      month = Number(parts[1]);
+      day = Number(parts[2]);
+    } else if (parts[2].length === 4 || parts[2].length === 2) {
+      let y = Number(parts[2]);
+      if (parts[2].length === 2) {
+        const currentYear = new Date().getFullYear();
+        const currentCentury = Math.floor(currentYear / 100) * 100;
+        const current2Digit = currentYear % 100;
+        y = y > current2Digit ? currentCentury - 100 + y : currentCentury + y;
+      }
+      year = y;
+      if (order === 'MDY') {
+        month = Number(parts[0]);
+        day = Number(parts[1]);
+      } else {
+        day = Number(parts[0]);
+        month = Number(parts[1]);
+      }
+    } else {
+      return null;
+    }
+  } else if (parts.length === 1 && /^\d{4}$/.test(trimmed)) {
+    year = null;
+    if (order === 'MDY' || order === 'YMD') {
+      month = Number(trimmed.slice(0, 2));
+      day = Number(trimmed.slice(2, 4));
+    } else {
+      day = Number(trimmed.slice(0, 2));
+      month = Number(trimmed.slice(2, 4));
+    }
+  } else if (parts.length === 1 && /^\d{8}$/.test(trimmed)) {
+    if (order === 'YMD') {
+      year = Number(trimmed.slice(0, 4));
+      month = Number(trimmed.slice(4, 6));
+      day = Number(trimmed.slice(6, 8));
+    } else if (order === 'MDY') {
+      month = Number(trimmed.slice(0, 2));
+      day = Number(trimmed.slice(2, 4));
+      year = Number(trimmed.slice(4, 8));
+    } else {
+      day = Number(trimmed.slice(0, 2));
+      month = Number(trimmed.slice(2, 4));
+      year = Number(trimmed.slice(4, 8));
+    }
+  } else {
+    return null;
+  }
+
+  if (isNaN(month) || isNaN(day)) return null;
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+
+  if (year !== null) {
+    if (isNaN(year) || year < 1900 || year > 2100) return null;
+    const maxDay = getDaysInMonth(month, year);
+    if (day > maxDay) return null;
+
+    const dateObj = new Date(year, month - 1, day);
+    if (dateObj.getFullYear() !== year || dateObj.getMonth() !== month - 1 || dateObj.getDate() !== day) {
+      return null;
+    }
+  } else {
+    const maxDay = getDaysInMonth(month, null);
+    if (day > maxDay) return null;
+  }
+
+  return { year, month, day };
+}
+
 console.log('--- Kullanıcının Belirttiği Özel Senaryolar ---');
 const trConfig = { order: 'DMY', separator: '.' };
 const mockToday = '2026-10-14';
@@ -141,5 +231,55 @@ if (res5b !== '28.02.2023') throw new Error(`Senaryo 5b Başarısız! Beklenen: 
 const res6 = formatDateInput('15.11.2099', trConfig, mockToday);
 console.log('6. 15.11.2099 (Gelecek tarih) ->', res6);
 if (res6 !== '14.10.2026') throw new Error(`Senaryo 6 Başarısız! Beklenen: 14.10.2026, Gelen: ${res6}`);
+
+// Senaryo 7: Yıl girilmeden tarih (GG.AA) girişi - Yılın zorunlu olmaması
+console.log('\n--- Senaryo 7: Yıl Girilmeden Tarih (Yıl Zorunlu Değil) ---');
+const parsedNoYear = parseDateInput('25.11', 'DMY');
+console.log('7a. parseDateInput("25.11") ->', parsedNoYear);
+if (!parsedNoYear || parsedNoYear.day !== 25 || parsedNoYear.month !== 11 || parsedNoYear.year !== null) {
+  throw new Error(`Senaryo 7a Başarısız! Beklenen: { year: null, month: 11, day: 25 }, Gelen: ${JSON.stringify(parsedNoYear)}`);
+}
+
+const parsedWithYear = parseDateInput('25.11.1994', 'DMY');
+console.log('7b. parseDateInput("25.11.1994") ->', parsedWithYear);
+if (!parsedWithYear || parsedWithYear.day !== 25 || parsedWithYear.month !== 11 || parsedWithYear.year !== 1994) {
+  throw new Error(`Senaryo 7b Başarısız! Beklenen: { year: 1994, month: 11, day: 25 }, Gelen: ${JSON.stringify(parsedWithYear)}`);
+}
+
+const parsedFeb29NoYear = parseDateInput('29.02', 'DMY');
+console.log('7c. parseDateInput("29.02" - 29 Şubat yıl olmadan) ->', parsedFeb29NoYear);
+if (!parsedFeb29NoYear || parsedFeb29NoYear.day !== 29 || parsedFeb29NoYear.month !== 2 || parsedFeb29NoYear.year !== null) {
+  throw new Error(`Senaryo 7c Başarısız! 29 Şubat yıl olmadan geçerli olmalı.`);
+}
+
+const parsedFeb30NoYear = parseDateInput('30.02', 'DMY');
+console.log('7d. parseDateInput("30.02" - geçersiz şubat günü) ->', parsedFeb30NoYear);
+if (parsedFeb30NoYear !== null) {
+  throw new Error(`Senaryo 7d Başarısız! 30 Şubat null dönmeliydi.`);
+}
+
+const parsedApr31NoYear = parseDateInput('31.04', 'DMY');
+console.log('7e. parseDateInput("31.04" - 30 çeken ayda 31 gün) ->', parsedApr31NoYear);
+if (parsedApr31NoYear !== null) {
+  throw new Error(`Senaryo 7e Başarısız! 31.04 null dönmeliydi.`);
+}
+
+const parsedMdyNoYear = parseDateInput('11/25', 'MDY');
+console.log('7f. parseDateInput("11/25", "MDY") ->', parsedMdyNoYear);
+if (!parsedMdyNoYear || parsedMdyNoYear.day !== 25 || parsedMdyNoYear.month !== 11 || parsedMdyNoYear.year !== null) {
+  throw new Error(`Senaryo 7f Başarısız! Beklenen: { year: null, month: 11, day: 25 }`);
+}
+
+const parsedFourDigits = parseDateInput('2511', 'DMY');
+console.log('7g. parseDateInput("2511") ->', parsedFourDigits);
+if (!parsedFourDigits || parsedFourDigits.day !== 25 || parsedFourDigits.month !== 11 || parsedFourDigits.year !== null) {
+  throw new Error(`Senaryo 7g Başarısız!`);
+}
+
+const formatNoYear = formatDateInput('2511', trConfig, mockToday);
+console.log('7h. formatDateInput("2511") ->', formatNoYear);
+if (formatNoYear !== '25.11') {
+  throw new Error(`Senaryo 7h Başarısız! Beklenen: 25.11, Gelen: ${formatNoYear}`);
+}
 
 console.log('\nTÜM ÖZEL TESTLER BAŞARIYLA GEÇTİ!');

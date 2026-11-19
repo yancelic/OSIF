@@ -5,15 +5,25 @@ import { GiftStatusSwitch } from './GiftStatusSwitch';
 import { fonts, getThemeColors, hairlineWidth, space, type } from './theme';
 import { GiftStatus } from '../types/index';
 import { useApp } from '../context/AppContext';
+import { Language } from '../utils/i18n';
 
-const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+export const MONTHS_TR = [
+  'Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran',
+  'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık',
+];
 
-export const formatEventDate = (iso?: string | null): string => {
+export const MONTHS_EN = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+export const formatEventDate = (iso?: string | null, lang: Language = 'tr'): string => {
   if (!iso || typeof iso !== 'string') return '';
   const parts = iso.split('-').map(Number);
   if (parts.length < 3) return iso;
   const [, m, d] = parts;
-  return `${d} ${MONTHS[(m || 1) - 1] || ''}`;
+  const list = lang === 'en' ? MONTHS_EN : MONTHS_TR;
+  return `${d} ${list[(m || 1) - 1] || ''}`;
 };
 
 interface Props {
@@ -36,7 +46,7 @@ export const ContactRow: React.FC<Props> = ({
   onOpen,
   onCycleStatus,
 }) => {
-  const { themeMode } = useApp();
+  const { themeMode, language, t } = useApp();
   const colors = getThemeColors(themeMode);
 
   const imminent = daysRemaining <= 7;
@@ -47,18 +57,18 @@ export const ContactRow: React.FC<Props> = ({
       <PressableScale onPress={onOpen} scaleTo={0.985} hapticProfile="light" style={styles.main} accessibilityRole="button">
         <View style={styles.counter}>
           {today ? (
-            <Text style={[styles.today, { color: colors.accent }]}>Bugün</Text>
+            <Text style={[styles.today, { color: colors.accent }]}>{t('today')}</Text>
           ) : (
             <>
               <Text style={[type.numeral, { color: colors.ink }, imminent && { color: colors.accent }]}>{daysRemaining}</Text>
-              <Text style={[styles.unit, { color: colors.inkFaint }]}>gün</Text>
+              <Text style={[styles.unit, { color: colors.inkFaint }]}>{t('dayUnit')}</Text>
             </>
           )}
         </View>
         <View style={styles.body}>
           <Text style={[type.title, { color: colors.ink }]} numberOfLines={1}>{name}</Text>
           <Text style={[type.meta, { marginTop: 2, color: colors.inkMuted }]}>
-            {formatEventDate(eventDate)}
+            {formatEventDate(eventDate, language)}
             <Text style={{ color: colors.inkFaint }}>{'   ·   '}</Text>
             {tier}
           </Text>

@@ -25,7 +25,54 @@ export type ContactTier =
   | '2'
   | '3';
 
-export type ReminderType = 'T10' | 'T7' | 'T3' | 'T0';
+export type ReminderType = 'T14' | 'T10' | 'T7' | 'T3' | 'T1' | 'T0' | (string & {});
+
+export interface ScheduleContactOptions {
+  referenceDate?: Date;
+  triggerImmediateIfTodayPassed?: boolean;
+}
+
+export interface NotificationTriggerEvent {
+  identifier: string;
+  title: string;
+  body: string;
+  data: Record<string, unknown>;
+  triggerDate: Date;
+}
+
+type NotificationTriggerCallback = (event: NotificationTriggerEvent) => void;
+let onNotificationTriggeredListener: NotificationTriggerCallback | null = null;
+
+export function setOnNotificationTriggeredListener(
+  cb: NotificationTriggerCallback | null
+): void {
+  onNotificationTriggeredListener = cb;
+}
+
+const activeScheduledTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function clearScheduledTimer(identifier: string): void {
+  const existing = activeScheduledTimers.get(identifier);
+  if (existing) {
+    clearTimeout(existing);
+    activeScheduledTimers.delete(identifier);
+  }
+}
+
+function clearContactTimers(contactId: string): void {
+  const prefix = `${contactId}_`;
+  for (const key of Array.from(activeScheduledTimers.keys())) {
+    if (key.startsWith(prefix)) {
+      clearScheduledTimer(key);
+    }
+  }
+}
+
+function clearAllScheduledTimers(): void {
+  for (const key of Array.from(activeScheduledTimers.keys())) {
+    clearScheduledTimer(key);
+  }
+}
 
 export interface NotificationRule {
   type: ReminderType;
@@ -64,7 +111,16 @@ export interface PendingNotificationSummary {
 // Yapılandırma & Bildirim Matrisi (Rules Matrix)
 // ---------------------------------------------------------------------------
 
-export const NOTIFICATION_CHANNEL_ID = 'birthday-reminders';
+export const NOTIFICATION_CHANNEL_ID = 'osif-birthday-alerts';
+export const MAX_OS_SCHEDULED_ALARMS = 100;
+
+let schedulerOpQueue: Promise<unknown> = Promise.resolve();
+
+function enqueueSchedulerOp<T>(fn: () => Promise<T>): Promise<T> {
+  const run = schedulerOpQueue.then(fn, fn);
+  schedulerOpQueue = run.catch(() => {});
+  return run;
+}
 
 // Uygulama ön plandayken (foreground) bildirimlerin nasıl davranacağını belirler
 try {
@@ -310,6 +366,60 @@ export function getNextBirthday(
 }
 
 /**
+ * Özel bildirim saatini ayrıştırır ("HH:MM", "HH.MM", "HHMM").
+ * Gece yarısı (00:XX) saatlerini de doğru şekilde 0 olarak döner.
+ */
+export function parseCustomTime(
+  timeStr?: string | null
+): { hour: number; minute: number } | null {
+  if (!timeStr) return null;
+  const trimmed = timeStr.trim();
+  if (!trimmed) return null;
+
+  let hourNum = NaN;
+  let minuteNum = NaN;
+
+  if (trimmed.includes(':') || trimmed.includes('.')) {
+    const parts = trimmed.split(/[:.]/);
+    if (parts.length >= 2) {
+      const hPart = parts[0].trim();
+      const mPart = parts[1].trim();
+      if (/^\d{1,2}$/.test(hPart) && /^\d{1,2}$/.test(mPart)) {
+        hourNum = Number(hPart);
+        minuteNum = Number(mPart);
+      }
+    }
+  } else if (/^\d{3,4}$/.test(trimmed)) {
+    const padded = trimmed.padStart(4, '0');
+    hourNum = Number(padded.slice(0, 2));
+    minuteNum = Number(padded.slice(2, 4));
+  }
+
+  if (
+    !Number.isInteger(hourNum) ||
+    !Number.isInteger(minuteNum) ||
+    hourNum < 0 ||
+    hourNum > 23 ||
+    minuteNum < 0 ||
+    minuteNum > 59
+  ) {
+    return null;
+  }
+
+  return { hour: hourNum, minute: minuteNum };
+}
+
+function resolveBirthdayForYear(
+  birthMonth: number,
+  birthDay: number,
+  year: number
+): Date {
+  const safeDay =
+    birthMonth === 2 && birthDay === 29 && !isLeapYear(year) ? 28 : birthDay;
+  return new Date(year, birthMonth - 1, safeDay, 0, 0, 0, 0);
+}
+
+/**
  * Doğum gününden `daysBefore` gün önce, belirtilen `hour` ve `minute` için
  * tetikleme Date nesnesini üretir.
  */
@@ -358,8 +468,7 @@ export async function requestNotificationPermissions(): Promise<boolean> {
         description: 'Yakınlarınızın doğum günleri ve hediye hazırlık alarmları',
         importance: Notifications.AndroidImportance.HIGH,
         vibrationPattern: [0, 250, 250, 250],
-        lightColor: '#FF5722',
-        sound: 'default',
+        lightColor: '#D97706',
         enableVibrate: true,
         showBadge: true,
       });
@@ -372,310 +481,499 @@ export async function requestNotificationPermissions(): Promise<boolean> {
   }
 }
 
-/**
- * Kişinin priority_tier'ına ve hesaplanan sonraki doğum gününe göre ilgili yerel bildirimleri kurar.
- * Bildirim identifier'ları `contactId_T10`, `contactId_T7`, `contactId_T3`, `contactId_T0` formatındadır.
- *
- * Kurallar:
- * 1. Önceden var olan çakışmaları önlemek için önce o kişiye ait mevcut bildirimler temizlenir.
- * 2. Geçmişe dönük tetikleyiciler (trigger tarihi şimdiki zamandan önce olanlar) kurulmaz.
- * 3. Eğer kişinin hediye durumu 'ready' (hediye hazır) ise, T-10, T-7, T-3 ara alarmları atlanır, sadece T-0 kurulur.
- *
- * @param contact Contact tipinde kişi nesnesi (src/types/index.ts)
- * @returns Planlanan bildirim detayları listesi
- */
-export async function scheduleContactNotifications(
-  contact: Contact
-): Promise<ScheduledNotificationResult[]> {
-  try {
-    if (
-      !contact ||
-      !contact.id ||
-      contact.birth_month == null ||
-      contact.birth_day == null ||
-      contact.birth_month < 1 ||
-      contact.birth_month > 12 ||
-      contact.birth_day < 1 ||
-      contact.birth_day > 31
-    ) {
-      console.warn('[NotificationScheduler] Geçersiz kişi nesnesi:', contact);
-      return [];
+interface CandidateNotification {
+  identifier: string;
+  triggerDate: Date;
+  daysBefore: number;
+  type: ReminderType;
+  title: string;
+  body: string;
+  data: Record<string, unknown>;
+}
+
+async function dispatchCandidateNotification(
+  candidate: CandidateNotification,
+  now: Date
+): Promise<ScheduledNotificationResult> {
+  const { identifier, triggerDate, daysBefore, type, title, body, data } = candidate;
+
+  await Notifications.scheduleNotificationAsync({
+    identifier,
+    content: {
+      title,
+      body,
+      sound: true,
+      priority: Notifications.AndroidNotificationPriority.HIGH,
+      ...(Platform.OS === 'android'
+        ? { channelId: NOTIFICATION_CHANNEL_ID }
+        : {}),
+      data,
+    },
+    trigger: {
+      type: Notifications.SchedulableTriggerInputTypes.DATE,
+      date: triggerDate,
+      ...(Platform.OS === 'android'
+        ? { channelId: NOTIFICATION_CHANNEL_ID }
+        : {}),
+    } as unknown as Notifications.DateTriggerInput,
+  });
+
+  // Yalnızca kısa ön-plan beklemeleri (<= 60 sn) için JS içi timer kur
+  const delayMs = triggerDate.getTime() - now.getTime();
+  if (delayMs > 0 && delayMs <= 60_000) {
+    clearScheduledTimer(identifier);
+    const timer = setTimeout(() => {
+      activeScheduledTimers.delete(identifier);
+      onNotificationTriggeredListener?.({
+        identifier,
+        title,
+        body,
+        data,
+        triggerDate,
+      });
+    }, delayMs);
+    if (timer && typeof (timer as any).unref === 'function') {
+      (timer as any).unref();
     }
+    activeScheduledTimers.set(identifier, timer);
+  }
 
-    // 1. Olası mükerrer bildirimleri engellemek için önce mevcut alarmları temizle
-    await cancelContactNotifications(contact.id);
+  return {
+    identifier,
+    triggerDate,
+    daysBefore,
+    type,
+    title,
+    body,
+  };
+}
 
-    // 2. İzin kontrolü
-    const hasPermission = await requestNotificationPermissions();
-    if (!hasPermission) {
-      console.warn(
-        `[NotificationScheduler] ${contact.name} için bildirim kurulamadı: İzin yok.`
-      );
-      return [];
-    }
+function buildContactCandidateNotifications(
+  contact: Contact,
+  now: Date,
+  options?: ScheduleContactOptions
+): CandidateNotification[] {
+  if (
+    !contact ||
+    !contact.id ||
+    contact.birth_month == null ||
+    contact.birth_day == null ||
+    contact.birth_month < 1 ||
+    contact.birth_month > 12 ||
+    contact.birth_day < 1 ||
+    contact.birth_day > 31
+  ) {
+    return [];
+  }
 
-    // 3. Bir sonraki doğum gününü hesapla (birth_month ve birth_day ile)
-    const now = new Date();
-    const nextBirthday = getNextBirthday(contact.birth_month, contact.birth_day, now);
-    const tier: PriorityTier = normalizeTier(contact.priority_tier);
+  const tier: PriorityTier = normalizeTier(contact.priority_tier);
+  const eventType = contact.event_type || 'birthday';
+  const eventLabel =
+    eventType === 'anniversary' ? 'yıldönümü' : eventType === 'special' ? 'özel günü' : 'doğum günü';
+  const eventTitle =
+    eventType === 'anniversary' ? 'Yıldönümü' : eventType === 'special' ? 'Özel Gün' : 'Doğum Günü';
 
-    // Etkinlik türüne göre metin üreticileri
-    const eventType = contact.event_type || 'birthday';
-    const eventLabel =
-      eventType === 'anniversary' ? 'yıldönümü' : eventType === 'special' ? 'özel günü' : 'doğum günü';
-    const eventTitle =
-      eventType === 'anniversary' ? 'Yıldönümü' : eventType === 'special' ? 'Özel Gün' : 'Doğum Günü';
+  const parsedCustomTime = parseCustomTime(contact.custom_notification_time);
+  const hasCustomTime = parsedCustomTime !== null;
+  const customHour = parsedCustomTime ? parsedCustomTime.hour : 9;
+  const customMinute = parsedCustomTime ? parsedCustomTime.minute : 0;
 
-    // Özel bildirim saatini ayrıştır (varsayılan: 09:00 / 10:00)
-    let customHour = 9;
-    let customMinute = 0;
-    if (contact.custom_notification_time) {
-      const parts = contact.custom_notification_time.split(':');
-      if (parts.length >= 2) {
-        customHour = parseInt(parts[0], 10) || 9;
-        customMinute = parseInt(parts[1], 10) || 0;
-      }
-    }
-
-    // Özel gün listesi ayrıştırma (Örn: [14, 7, 0])
-    let customDays: number[] | null = null;
-    if (contact.custom_notification_days) {
-      try {
-        const parsed = JSON.parse(contact.custom_notification_days);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          customDays = parsed.map((n) => Number(n)).filter((n) => !isNaN(n));
+  let customDays: number[] | null = null;
+  if (contact.custom_notification_days) {
+    try {
+      const parsed = JSON.parse(contact.custom_notification_days);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        const valid = Array.from(
+          new Set(
+            parsed.map((n) => Number(n)).filter((n) => Number.isFinite(n) && n >= 0)
+          )
+        ).sort((a, b) => b - a);
+        if (valid.length > 0) {
+          customDays = valid;
         }
-      } catch (e) {
-        // Hatalı JSON ise varsayılan matrise dön
       }
+    } catch {
+      // Hatalı JSON ise varsayılan matrise dön
+    }
+  }
+  const hasCustomDays = customDays !== null && customDays.length > 0;
+
+  const isGiftReady =
+    contact.gift_status === 'ready' || (contact as any).giftStatus === 'ready';
+  const skipGiftCopy = contact.buy_gift === 0 || isGiftReady;
+
+  let rules: NotificationRule[];
+  if (hasCustomDays && customDays) {
+    rules = customDays.map((days) => ({
+      type: `T${days}` as ReminderType,
+      daysBefore: days,
+      hour: customHour,
+      minute: customMinute,
+      title: days === 0 ? eventTitle : `${eventTitle} Hatırlatıcısı`,
+      getBody: (name: string) => {
+        if (days === 0) {
+          return `Bugün ${getTurkishPossessive(name)} ${eventLabel}! Kutlamayı unutma.`;
+        }
+        return skipGiftCopy
+          ? `${getTurkishPossessive(name)} ${eventLabel}ne ${days} gün kaldı.`
+          : `${getTurkishPossessive(name)} ${eventLabel}ne ${days} gün kaldı. Hazırlık yapmayı unutma.`;
+      },
+      isGiftReminder: false,
+    }));
+  } else {
+    const baseRules = NOTIFICATION_MATRIX[tier] || NOTIFICATION_MATRIX[3];
+    rules = baseRules.map((r) => ({
+      ...r,
+      hour: hasCustomTime ? customHour : r.hour,
+      minute: hasCustomTime ? customMinute : r.minute,
+      ...(eventType !== 'birthday'
+        ? {
+            title: r.daysBefore === 0 ? eventTitle : `${eventTitle} Hatırlatıcısı`,
+            getBody: (name: string) =>
+              r.daysBefore === 0
+                ? `Bugün ${getTurkishPossessive(name)} ${eventLabel}!`
+                : `${getTurkishPossessive(name)} ${eventLabel}ne ${r.daysBefore} gün kaldı.`,
+          }
+        : {}),
+    }));
+  }
+
+  const candidates: CandidateNotification[] = [];
+  const currentYear = now.getFullYear();
+
+  for (const rule of rules) {
+    if (contact.buy_gift === 0 && rule.isGiftReminder) {
+      continue;
+    }
+    if (isGiftReady && rule.isGiftReminder) {
+      continue;
     }
 
-    // Kuralları belirle: Kişiye özel varsa dinamik oluştur, yoksa matrisi kullan
-    let rules: NotificationRule[];
-    if (customDays && customDays.length > 0) {
-      rules = customDays.map((days) => ({
-        type: `T${days}` as ReminderType,
-        daysBefore: days,
-        hour: customHour,
-        minute: customMinute,
-        title: days === 0 ? eventTitle : `${eventTitle} Hatırlatıcısı`,
-        getBody: (name: string) =>
-          days === 0
-            ? `Bugün ${getTurkishPossessive(name)} ${eventLabel}! Kutlamayı unutma.`
-            : `${getTurkishPossessive(name)} ${eventLabel}ne ${days} gün kaldı. Hazırlık yapmayı unutma.`,
-        isGiftReminder: days > 0,
-      }));
+    const birthdayThisYear = resolveBirthdayForYear(
+      contact.birth_month,
+      contact.birth_day,
+      currentYear
+    );
+    const triggerThisYear = calculateTriggerDate(
+      birthdayThisYear,
+      rule.daysBefore,
+      rule.hour,
+      rule.minute
+    );
+
+    const isTodayBirthday =
+      now.getMonth() === birthdayThisYear.getMonth() &&
+      now.getDate() === birthdayThisYear.getDate();
+    const elapsedMs = now.getTime() - triggerThisYear.getTime();
+
+    let targetBirthday = birthdayThisYear;
+    let triggerDate = triggerThisYear;
+    let scheduledForToday = false;
+
+    if (triggerThisYear.getTime() > now.getTime()) {
+      triggerDate = triggerThisYear;
+      targetBirthday = birthdayThisYear;
+      scheduledForToday = isTodayBirthday && rule.daysBefore === 0;
+    } else if (elapsedMs >= 0 && elapsedMs < 60_000) {
+      triggerDate = new Date(now.getTime() + 2000);
+      targetBirthday = birthdayThisYear;
+      scheduledForToday = isTodayBirthday && rule.daysBefore === 0;
     } else {
-      // Varsayılan matris
-      rules = NOTIFICATION_MATRIX[tier] || NOTIFICATION_MATRIX[3];
-      if (eventType !== 'birthday') {
-        rules = rules.map((r) => ({
-          ...r,
-          title: r.daysBefore === 0 ? eventTitle : `${eventTitle} Hatırlatıcısı`,
-          getBody: (name: string) =>
-            r.daysBefore === 0
-              ? `Bugün ${getTurkishPossessive(name)} ${eventLabel}!`
-              : `${getTurkishPossessive(name)} ${eventLabel}ne ${r.daysBefore} gün kaldı.`,
-        }));
-      }
-    }
-
-    const scheduledResults: ScheduledNotificationResult[] = [];
-
-    for (const rule of rules) {
-      // Eğer kişi için hediye takibi kapalıysa (buy_gift === 0), tüm hediye alarmlarını atla, sadece doğum gününü kur
-      if (contact.buy_gift === 0 && rule.isGiftReminder) {
-        continue;
-      }
-
-      // Eğer hediye durumu 'ready' ise, ara hediye bildirimlerini kurma
-      const isGiftReady =
-        contact.gift_status === 'ready' || (contact as any).giftStatus === 'ready';
-      if (isGiftReady && rule.isGiftReminder) {
-        continue;
-      }
-
-      // Tetiklenme zamanını hesapla
-      const triggerDate = calculateTriggerDate(
-        nextBirthday,
+      let nextYear = currentYear + 1;
+      let birthdayNextYear = resolveBirthdayForYear(
+        contact.birth_month,
+        contact.birth_day,
+        nextYear
+      );
+      let triggerNextYear = calculateTriggerDate(
+        birthdayNextYear,
         rule.daysBefore,
         rule.hour,
         rule.minute
       );
-
-      // Geçmiş zamana ait bildirim kurulmaz
-      if (triggerDate.getTime() <= now.getTime()) {
-        continue;
+      if (triggerNextYear.getTime() <= now.getTime()) {
+        nextYear += 1;
+        birthdayNextYear = resolveBirthdayForYear(
+          contact.birth_month,
+          contact.birth_day,
+          nextYear
+        );
+        triggerNextYear = calculateTriggerDate(
+          birthdayNextYear,
+          rule.daysBefore,
+          rule.hour,
+          rule.minute
+        );
       }
-
-      // İstenen identifier formatı: contactId_T10, contactId_T3, contactId_T0 vb.
-      const identifier = `${contact.id}_${rule.type}`;
-      const title = rule.title;
-      const body = rule.getBody(contact.name);
-
-      await Notifications.scheduleNotificationAsync({
-        identifier,
-        content: {
-          title,
-          body,
-          sound: 'default',
-          priority: Notifications.AndroidNotificationPriority.HIGH,
-          ...(Platform.OS === 'android'
-            ? { channelId: NOTIFICATION_CHANNEL_ID }
-            : {}),
-          data: {
-            contactId: contact.id,
-            contactName: contact.name,
-            priority_tier: tier,
-            tier,
-            type: rule.type,
-            daysBefore: rule.daysBefore,
-            targetBirthday: nextBirthday.toISOString(),
-            isGiftReminder: rule.isGiftReminder,
-            gift_status: contact.gift_status,
-          },
-        },
-        trigger: {
-          type: Notifications.SchedulableTriggerInputTypes.DATE,
-          date: triggerDate,
-        } as unknown as Notifications.DateTriggerInput,
-      });
-
-      scheduledResults.push({
-        identifier,
-        triggerDate,
-        daysBefore: rule.daysBefore,
-        type: rule.type,
-        title,
-        body,
-      });
+      targetBirthday = birthdayNextYear;
+      triggerDate = triggerNextYear;
     }
 
-    return scheduledResults;
-  } catch (error) {
-    console.error(
-      `[NotificationScheduler] ${contact.name} bildirimleri planlanırken hata:`,
-      error
-    );
-    throw error;
+    const identifier = `${contact.id}_${rule.type}`;
+    const title = rule.title;
+    const body = rule.getBody(contact.name);
+
+    candidates.push({
+      identifier,
+      triggerDate,
+      daysBefore: rule.daysBefore,
+      type: rule.type,
+      title,
+      body,
+      data: {
+        contactId: contact.id,
+        contactName: contact.name,
+        name: contact.name,
+        priority_tier: tier,
+        tier,
+        type: rule.type,
+        daysBefore: rule.daysBefore,
+        triggerDate: triggerDate.toISOString(),
+        targetBirthday: targetBirthday.toISOString(),
+        isGiftReminder: rule.isGiftReminder,
+        gift_status: contact.gift_status,
+      },
+    });
+
+    if (
+      options?.triggerImmediateIfTodayPassed &&
+      rule.daysBefore === 0 &&
+      isTodayBirthday &&
+      !scheduledForToday
+    ) {
+      const immediateTriggerDate = new Date(now.getTime() + 3000);
+      candidates.push({
+        identifier: `${contact.id}_T0_today`,
+        triggerDate: immediateTriggerDate,
+        daysBefore: 0,
+        type: 'T0_today',
+        title,
+        body,
+        data: {
+          contactId: contact.id,
+          contactName: contact.name,
+          name: contact.name,
+          priority_tier: tier,
+          tier,
+          type: 'T0_today',
+          daysBefore: 0,
+          triggerDate: immediateTriggerDate.toISOString(),
+          targetBirthday: birthdayThisYear.toISOString(),
+          isGiftReminder: false,
+          gift_status: contact.gift_status,
+        },
+      });
+    }
   }
+
+  return candidates;
+}
+
+async function cancelContactNotificationsInternal(contactId: string): Promise<void> {
+  if (!contactId) return;
+
+  clearContactTimers(contactId);
+
+  const standardIdentifiers: ReminderType[] = [
+    'T14',
+    'T10',
+    'T7',
+    'T3',
+    'T1',
+    'T0',
+    'T0_today',
+  ];
+  await Promise.all(
+    standardIdentifiers.map((type) =>
+      Notifications.cancelScheduledNotificationAsync(`${contactId}_${type}`).catch(
+        () => {}
+      )
+    )
+  );
+
+  const allPending = await Notifications.getAllScheduledNotificationsAsync();
+  const matchingNotifications = allPending.filter((n: any) => {
+    const matchPrefix = n.identifier?.startsWith(`${contactId}_`);
+    const matchData =
+      n.content &&
+      n.content.data &&
+      (n.content.data as Record<string, unknown>).contactId === contactId;
+    return matchPrefix || matchData;
+  });
+
+  await Promise.all(
+    matchingNotifications.map((n: any) =>
+      Notifications.cancelScheduledNotificationAsync(n.identifier).catch(() => {})
+    )
+  );
+}
+
+async function scheduleContactNotificationsInternal(
+  contact: Contact,
+  options?: ScheduleContactOptions
+): Promise<ScheduledNotificationResult[]> {
+  if (
+    !contact ||
+    !contact.id ||
+    contact.birth_month == null ||
+    contact.birth_day == null ||
+    contact.birth_month < 1 ||
+    contact.birth_month > 12 ||
+    contact.birth_day < 1 ||
+    contact.birth_day > 31
+  ) {
+    console.warn('[NotificationScheduler] Geçersiz kişi nesnesi:', contact);
+    return [];
+  }
+
+  await cancelContactNotificationsInternal(contact.id);
+
+  const hasPermission = await requestNotificationPermissions();
+  if (!hasPermission) {
+    console.warn(
+      `[NotificationScheduler] ${contact.name} için bildirim kurulamadı: İzin yok.`
+    );
+    return [];
+  }
+
+  const now = options?.referenceDate instanceof Date ? options.referenceDate : new Date();
+  const candidates = buildContactCandidateNotifications(contact, now, options);
+  const scheduledResults: ScheduledNotificationResult[] = [];
+
+  for (const candidate of candidates) {
+    const res = await dispatchCandidateNotification(candidate, now);
+    scheduledResults.push(res);
+  }
+
+  return scheduledResults;
+}
+
+/**
+ * Kişinin priority_tier'ına, özel hatırlatma gün/saat ayarlarına ve doğum gününe göre yerel bildirimleri kurar.
+ */
+export async function scheduleContactNotifications(
+  contact: Contact,
+  options?: ScheduleContactOptions
+): Promise<ScheduledNotificationResult[]> {
+  return enqueueSchedulerOp(async () => {
+    try {
+      return await scheduleContactNotificationsInternal(contact, options);
+    } catch (error) {
+      console.error(
+        `[NotificationScheduler] ${contact?.name} bildirimleri planlanırken hata:`,
+        error
+      );
+      throw error;
+    }
+  });
 }
 
 /**
  * Kişiye ait planlanmış tüm alarmları siler.
- * Hem bilinen identifier listesini hem de `contactId_` ön eki taşıyan
- * tüm bekleyen bildirimleri iptal eder.
- *
- * @param contactId Kişi ID'si
  */
 export async function cancelContactNotifications(
   contactId: string
 ): Promise<void> {
-  try {
-    if (!contactId) return;
+  return enqueueSchedulerOp(async () => {
+    try {
+      await cancelContactNotificationsInternal(contactId);
+    } catch (error) {
+      console.error(
+        `[NotificationScheduler] ${contactId} bildirimleri silinirken hata:`,
+        error
+      );
+      throw error;
+    }
+  });
+}
 
-    // 1. Bilinen standart formatlardaki ID'leri doğrudan iptal et
-    const standardIdentifiers: ReminderType[] = ['T10', 'T7', 'T3', 'T0'];
+async function onGiftStatusChangedInternal(
+  contactId: string,
+  status: GiftStatus,
+  contact?: Contact
+): Promise<void> {
+  if (!contactId) return;
+
+  if (status === 'ready') {
+    let hasCustomDays = false;
+    if (contact?.custom_notification_days) {
+      try {
+        const parsed = JSON.parse(contact.custom_notification_days);
+        hasCustomDays = Array.isArray(parsed) && parsed.length > 0;
+      } catch {}
+    }
+
+    if (hasCustomDays && contact) {
+      await scheduleContactNotificationsInternal(contact);
+      return;
+    }
+
+    const intermediateIdentifiers = [
+      `${contactId}_T10`,
+      `${contactId}_T7`,
+      `${contactId}_T3`,
+    ];
+
     await Promise.all(
-      standardIdentifiers.map((type) =>
-        Notifications.cancelScheduledNotificationAsync(`${contactId}_${type}`).catch(
-          () => {}
-        )
-      )
+      intermediateIdentifiers.map((id) => {
+        clearScheduledTimer(id);
+        return Notifications.cancelScheduledNotificationAsync(id).catch(() => {});
+      })
     );
 
-    // 2. Cihazdaki tüm bekleyen bildirimleri tara ve bu kişiye ait olanları temizle
     const allPending = await Notifications.getAllScheduledNotificationsAsync();
-    const matchingNotifications = allPending.filter((n: any) => {
-      const matchPrefix = n.identifier?.startsWith(`${contactId}_`);
-      const matchData =
-        n.content &&
-        n.content.data &&
-        (n.content.data as Record<string, unknown>).contactId === contactId;
-      return matchPrefix || matchData;
+    const toCancel = allPending.filter((item: any) => {
+      const belongsToContact =
+        item.identifier?.startsWith(`${contactId}_`) ||
+        item.content?.data?.contactId === contactId;
+
+      const isT0 =
+        item.identifier?.endsWith('_T0') ||
+        item.identifier?.endsWith('_T0_today') ||
+        item.content?.data?.type === 'T0' ||
+        item.content?.data?.type === 'T0_today';
+
+      const isExplicitNonGift = item.content?.data?.isGiftReminder === false;
+
+      return belongsToContact && !isT0 && !isExplicitNonGift;
     });
 
     await Promise.all(
-      matchingNotifications.map((n: any) =>
-        Notifications.cancelScheduledNotificationAsync(n.identifier).catch(() => {})
-      )
+      toCancel.map((item: any) => {
+        clearScheduledTimer(item.identifier);
+        return Notifications.cancelScheduledNotificationAsync(item.identifier).catch(
+          () => {}
+        );
+      })
     );
-  } catch (error) {
-    console.error(
-      `[NotificationScheduler] ${contactId} bildirimleri silinirken hata:`,
-      error
+
+    console.log(
+      `[NotificationScheduler] Kişi (${contactId}) hediyesi hazırlandı. Ara bildirimler iptal edildi, T-0 korundu.`
     );
-    throw error;
+  } else if (contact) {
+    await scheduleContactNotificationsInternal(contact);
   }
 }
 
 /**
  * Hediye durumu güncellendiğinde tetiklenir.
- * Eğer durum 'ready' (hediye alındı/hazır) yapılırsa, T-10, T-7 ve T-3 ara bildirimlerini siler,
- * sadece T-0 günü kutlama bildirimini korur.
- *
- * @param contactId Kişi ID'si
- * @param status Yeni hediye durumu ('ready' | 'searching' | 'not_started')
- * @param contact (Opsiyonel) Durum 'ready' dışına çıkarıldığında bildirimleri yeniden kurmak için Contact nesnesi
  */
 export async function onGiftStatusChanged(
   contactId: string,
   status: GiftStatus,
   contact?: Contact
 ): Promise<void> {
-  try {
-    if (!contactId) return;
-
-    if (status === 'ready') {
-      // Ara hediye hatırlatma bildirimleri (T-10, T-7, T-3)
-      const intermediateIdentifiers = [
-        `${contactId}_T10`,
-        `${contactId}_T7`,
-        `${contactId}_T3`,
-      ];
-
-      // Doğrudan hedef bildirimleri sil
-      await Promise.all(
-        intermediateIdentifiers.map((id) =>
-          Notifications.cancelScheduledNotificationAsync(id).catch(() => {})
-        )
+  return enqueueSchedulerOp(async () => {
+    try {
+      await onGiftStatusChangedInternal(contactId, status, contact);
+    } catch (error) {
+      console.error(
+        `[NotificationScheduler] onGiftStatusChanged (${contactId}) hatası:`,
+        error
       );
-
-      // Ek koruma: Bekleyen bildirimler taranır, bu contact'e ait ve T0 OLMAYANLAR silinir
-      const allPending = await Notifications.getAllScheduledNotificationsAsync();
-      const toCancel = allPending.filter((item: any) => {
-        const belongsToContact =
-          item.identifier?.startsWith(`${contactId}_`) ||
-          item.content?.data?.contactId === contactId;
-
-        const isT0 =
-          item.identifier?.endsWith('_T0') || item.content?.data?.type === 'T0';
-
-        return belongsToContact && !isT0;
-      });
-
-      await Promise.all(
-        toCancel.map((item: any) =>
-          Notifications.cancelScheduledNotificationAsync(item.identifier).catch(
-            () => {}
-          )
-        )
-      );
-
-      console.log(
-        `[NotificationScheduler] Kişi (${contactId}) hediyesi hazırlandı. Ara bildirimler iptal edildi, T-0 korundu.`
-      );
-    } else if (contact) {
-      // Eğer hediye durumu 'ready' dışına alındıysa ve contact verildiyse tüm alarmları yeniden planla
-      await scheduleContactNotifications(contact);
+      throw error;
     }
-  } catch (error) {
-    console.error(
-      `[NotificationScheduler] onGiftStatusChanged (${contactId}) hatası:`,
-      error
-    );
-    throw error;
-  }
+  });
 }
 
 /**
@@ -693,6 +991,7 @@ export async function getAllPendingNotifications(): Promise<
     const summaries: PendingNotificationSummary[] = rawList.map((item: any) => {
       let triggerDate: Date | null = null;
       const trigger = item.trigger as any;
+      const data = (item.content?.data || {}) as Record<string, unknown>;
 
       if (trigger) {
         if (trigger.date) {
@@ -705,8 +1004,12 @@ export async function getAllPendingNotifications(): Promise<
           triggerDate = new Date(trigger);
         }
       }
-
-      const data = (item.content?.data || {}) as Record<string, unknown>;
+      if (!triggerDate && typeof data.triggerDate === 'string') {
+        const parsed = new Date(data.triggerDate);
+        if (!isNaN(parsed.getTime())) {
+          triggerDate = parsed;
+        }
+      }
 
       // Identifier'dan fallback çıkarım
       let contactId = data.contactId as string | undefined;
@@ -778,28 +1081,161 @@ export async function getAllPendingNotifications(): Promise<
  * Uygulama açılışında veya arka plan görevinde (Background Fetch) çalıştırılmak için uygundur.
  */
 export async function syncAllContactsNotifications(
-  contacts: Contact[]
+  contacts: Contact[],
+  referenceDate?: Date
 ): Promise<Record<string, ScheduledNotificationResult[]>> {
-  const results: Record<string, ScheduledNotificationResult[]> = {};
+  return enqueueSchedulerOp(async () => {
+    const results: Record<string, ScheduledNotificationResult[]> = {};
 
-  for (const contact of contacts) {
-    try {
-      results[contact.id] = await scheduleContactNotifications(contact);
-    } catch (err) {
-      console.error(
-        `[NotificationScheduler] Toplu senkronizasyonda ${contact.name} için hata:`,
-        err
+    const hasPermission = await requestNotificationPermissions();
+    if (!hasPermission) {
+      console.warn('[NotificationScheduler] Toplu senkronizasyon atlandı: Bildirim izni yok.');
+      return results;
+    }
+
+    // Yalnızca test olmayan kişi bildirimlerini temizle (aktif gerçek alarm testlerini koru)
+    const existingPending = await Notifications.getAllScheduledNotificationsAsync();
+    const nonTestPending = existingPending.filter(
+      (n) => !n.identifier?.startsWith('osif_real_alarm_test_') && !n.identifier?.startsWith('notif_test_')
+    );
+    if (existingPending.length > 0 && nonTestPending.length === existingPending.length) {
+      clearAllScheduledTimers();
+      await Notifications.cancelAllScheduledNotificationsAsync().catch(() => {});
+    } else {
+      await Promise.all(
+        nonTestPending.map((n) => {
+          clearScheduledTimer(n.identifier);
+          return Notifications.cancelScheduledNotificationAsync(n.identifier).catch(() => {});
+        })
       );
     }
-  }
 
-  return results;
+    const now = referenceDate instanceof Date ? referenceDate : new Date();
+    const allCandidates: { contactId: string; candidate: CandidateNotification }[] = [];
+
+    for (const contact of contacts) {
+      results[contact.id] = [];
+      const candidates = buildContactCandidateNotifications(contact, now);
+      for (const candidate of candidates) {
+        allCandidates.push({ contactId: contact.id, candidate });
+      }
+    }
+
+    // Kronolojik sıraya göre en yakın MAX_OS_SCHEDULED_ALARMS (100) alarmı OS'a kur
+    allCandidates.sort(
+      (a, b) => a.candidate.triggerDate.getTime() - b.candidate.triggerDate.getTime()
+    );
+    const cappedCandidates = allCandidates.slice(0, MAX_OS_SCHEDULED_ALARMS);
+
+    for (const { contactId, candidate } of cappedCandidates) {
+      try {
+        const scheduled = await dispatchCandidateNotification(candidate, now);
+        results[contactId].push(scheduled);
+      } catch (err) {
+        console.error(
+          `[NotificationScheduler] Toplu senkronizasyonda ${candidate.identifier} için hata:`,
+          err
+        );
+      }
+    }
+
+    return results;
+  });
+}
+
+export interface RealAlarmTestResult {
+  ok: boolean;
+  identifier: string | null;
+  triggerDate: Date | null;
+  error: string | null;
+}
+
+/**
+ * Gerçek işletim sistemi alarmı (AlarmManager.setAlarmClock + WorkManager) kurarak
+ * uygulama kill edildikten sonra da bildirim gelip gelmediğini test eder.
+ */
+export async function scheduleRealAlarmTest(
+  delaySeconds: number = 15,
+  language: 'tr' | 'en' = 'tr'
+): Promise<RealAlarmTestResult> {
+  return enqueueSchedulerOp(async () => {
+    try {
+      const hasPermission = await requestNotificationPermissions();
+      if (!hasPermission) {
+        return {
+          ok: false,
+          identifier: null,
+          triggerDate: null,
+          error:
+            language === 'en'
+              ? 'Notification permission is denied.'
+              : 'Bildirim izni verilmedi.',
+        };
+      }
+
+      const now = new Date();
+      const clampedDelay = Math.max(5, delaySeconds);
+      const triggerDate = new Date(now.getTime() + clampedDelay * 1000);
+      const identifier = `osif_real_alarm_test_${Date.now()}`;
+      const timeLabel = triggerDate.toLocaleTimeString(
+        language === 'en' ? 'en-US' : 'tr-TR',
+        { hour: '2-digit', minute: '2-digit', second: '2-digit' }
+      );
+
+      const title =
+        language === 'en'
+          ? 'OSIF Real Alarm Test'
+          : 'OSIF Gerçek Alarm Testi';
+      const body =
+        language === 'en'
+          ? `Triggered successfully at ${timeLabel}! Even if the app was swiped away, native alarms work.`
+          : `${timeLabel} alarmı başarıyla tetiklendi! Uygulama kapalı olsa bile doğum günü alarmları çalışıyor.`;
+
+      await dispatchCandidateNotification(
+        {
+          identifier,
+          triggerDate,
+          daysBefore: 0,
+          type: 'TEST_ALARM',
+          title,
+          body,
+          data: {
+            contactId: 'osif_test',
+            contactName: 'OSIF Test',
+            name: 'OSIF Test',
+            type: 'TEST_ALARM',
+            triggerDate: triggerDate.toISOString(),
+            testRun: true,
+          },
+        },
+        now
+      );
+
+      return {
+        ok: true,
+        identifier,
+        triggerDate,
+        error: null,
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return {
+        ok: false,
+        identifier: null,
+        triggerDate: null,
+        error: msg,
+      };
+    }
+  });
 }
 
 /**
  * Cihazdaki tüm planlanmış bildirimleri sıfırlar (Debug ve testler için yararlıdır).
  */
 export async function cancelAllNotifications(): Promise<void> {
-  await Notifications.cancelAllScheduledNotificationsAsync();
-  console.log('[NotificationScheduler] Cihazdaki tüm bekleyen bildirimler temizlendi.');
+  return enqueueSchedulerOp(async () => {
+    clearAllScheduledTimers();
+    await Notifications.cancelAllScheduledNotificationsAsync();
+    console.log('[NotificationScheduler] Cihazdaki tüm bekleyen bildirimler temizlendi.');
+  });
 }

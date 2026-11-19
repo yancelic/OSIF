@@ -1,5 +1,28 @@
 import { ZodiacSign } from '../types';
 
+export const ZODIAC_TRANSLATIONS: Record<string, string> = {
+  'Koç': 'Aries',
+  'Boğa': 'Taurus',
+  'İkizler': 'Gemini',
+  'Yengeç': 'Cancer',
+  'Aslan': 'Leo',
+  'Başak': 'Virgo',
+  'Terazi': 'Libra',
+  'Akrep': 'Scorpio',
+  'Yay': 'Sagittarius',
+  'Oğlak': 'Capricorn',
+  'Kova': 'Aquarius',
+  'Balık': 'Pisces',
+};
+
+export function getZodiacName(name?: string | null, lang: 'tr' | 'en' = 'tr'): string {
+  if (!name) return '';
+  if (lang === 'en') {
+    return ZODIAC_TRANSLATIONS[name] || name;
+  }
+  return name;
+}
+
 /**
  * Verilen gün ve aya göre astrolojik burç bilgisini döndürür.
  */

@@ -15,6 +15,7 @@ import { PressableScale } from './PressableScale';
 import { fonts, getThemeColors, springs } from './theme';
 import { haptic } from './haptics';
 import { useApp } from '../context/AppContext';
+import { getGiftStatusLabel } from './labels';
 
 const ORDER: GiftStatus[] = ['not_started', 'searching', 'ready'];
 
@@ -41,8 +42,10 @@ interface Props {
  * onay işareti belirir ve success haptic tetiklenir.
  */
 export const GiftStatusSwitch: React.FC<Props> = ({ status, onCycle }) => {
-  const { themeMode } = useApp();
+  const { themeMode, language } = useApp();
   const colors = getThemeColors(themeMode);
+
+  const displayStatusLabel = getGiftStatusLabel(status, language);
 
   const index = ORDER.indexOf(status);
   const progress = useSharedValue(index);
@@ -101,7 +104,7 @@ export const GiftStatusSwitch: React.FC<Props> = ({ status, onCycle }) => {
         scaleTo={0.92}
         hitSlop={12}
         accessibilityRole="switch"
-        accessibilityLabel={`Hediye durumu: ${GIFT_STATUS_LABEL[status]}`}
+        accessibilityLabel={`${language === 'en' ? 'Gift status' : 'Hediye durumu'}: ${displayStatusLabel}`}
         accessibilityState={{ checked: status === 'ready' }}
       >
         <Animated.View style={[styles.track, trackStyle]}>
@@ -112,7 +115,7 @@ export const GiftStatusSwitch: React.FC<Props> = ({ status, onCycle }) => {
           </Animated.View>
         </Animated.View>
       </PressableScale>
-      <Animated.Text style={[styles.label, labelStyle]}>{GIFT_STATUS_LABEL[status]}</Animated.Text>
+      <Animated.Text style={[styles.label, labelStyle]}>{displayStatusLabel}</Animated.Text>
     </View>
   );
 };

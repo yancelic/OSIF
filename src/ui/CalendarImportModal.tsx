@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   Modal,
   Platform,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   View,
@@ -15,18 +16,16 @@ import { useApp } from '../context/AppContext';
 import { PriorityTier } from '../types';
 import {
   ImportedBirthdayCandidate,
+  formatDiagnosticText,
   getConsolidatedBirthdayCandidates,
+  getLastDiagnosticReport,
   requestImportPermissions,
 } from '../services/calendarImportService';
 import { PressableScale } from './PressableScale';
 import { haptic } from './haptics';
 import { fonts, getThemeColors, hairlineWidth, space, type } from './theme';
-import { TIER_OPTIONS } from './labels';
-
-const MONTH_NAMES_TR = [
-  'Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran',
-  'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık',
-];
+import { MONTHS_EN, MONTHS_TR } from './ContactRow';
+import { getTierOptions } from './labels';
 
 interface Props {
   visible: boolean;
@@ -42,6 +41,29 @@ export const CalendarImportModal: React.FC<Props> = ({ visible, onClose, onImpor
   const [permissionDenied, setPermissionDenied] = useState(false);
   const [candidates, setCandidates] = useState<ImportedBirthdayCandidate[]>([]);
   const [isImporting, setIsImporting] = useState(false);
+  const [showDiagnostic, setShowDiagnostic] = useState(false);
+  const [diagnosticText, setDiagnosticText] = useState('');
+
+  const tierOptions = useMemo(() => getTierOptions(language), [language]);
+  const monthNames = language === 'en' ? MONTHS_EN : MONTHS_TR;
+
+  const handleOpenDiagnostic = () => {
+    const report = getLastDiagnosticReport();
+    const txt = formatDiagnosticText(report, language as 'tr' | 'en');
+    setDiagnosticText(txt);
+    setShowDiagnostic(true);
+  };
+
+  const handleShareDiagnostic = async () => {
+    try {
+      await Share.share({
+        title: language === 'en' ? 'OSIF Diagnostic Report' : 'OSIF Teşhis Raporu',
+        message: diagnosticText,
+      });
+    } catch (err) {
+      console.warn('Share error:', err);
+    }
+  };
 
   const loadCandidates = async () => {
     setLoading(true);
@@ -143,197 +165,293 @@ export const CalendarImportModal: React.FC<Props> = ({ visible, onClose, onImpor
   };
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <SafeAreaView style={[styles.screen, { backgroundColor: colors.canvas }]}>
-        <View style={styles.header}>
-          <View>
-            <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
-              {language === 'en' ? 'Calendar & Contacts' : 'Takvim & Rehber'}
-            </Text>
-            <Text style={[type.display, { marginTop: 4, color: colors.ink, fontSize: 26 }]}>
-              {language === 'en' ? 'Import Birthdays' : 'Doğum Günlerini Aktar'}
-            </Text>
+    <>
+      <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+        <SafeAreaView style={[styles.screen, { backgroundColor: colors.canvas }]}>
+          <View style={styles.header}>
+            <View style={{ flex: 1 }}>
+              <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
+                {language === 'en' ? 'Calendar & Contacts' : 'Takvim & Rehber'}
+              </Text>
+              <Text style={[type.display, { marginTop: 4, color: colors.ink, fontSize: 26 }]}>
+                {language === 'en' ? 'Import Birthdays' : 'Doğum Günlerini Aktar'}
+              </Text>
+            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+              <PressableScale
+                onPress={handleOpenDiagnostic}
+                hitSlop={10}
+                accessibilityLabel={language === 'en' ? 'Diagnostic Report' : 'Teşhis Raporu'}
+              >
+                <Feather name="info" size={18} color={colors.inkMuted} />
+              </PressableScale>
+              <PressableScale
+                onPress={loadCandidates}
+                hitSlop={10}
+                accessibilityLabel={language === 'en' ? 'Refresh' : 'Yenile'}
+                disabled={loading}
+              >
+                <Feather name="refresh-cw" size={18} color={loading ? colors.inkFaint : colors.ink} />
+              </PressableScale>
+              <PressableScale onPress={onClose} hitSlop={12} accessibilityLabel="Kapat">
+                <Feather name="x" size={22} color={colors.ink} />
+              </PressableScale>
+            </View>
           </View>
-          <PressableScale onPress={onClose} hitSlop={12} accessibilityLabel="Kapat">
-            <Feather name="x" size={22} color={colors.ink} />
-          </PressableScale>
-        </View>
 
-        {loading ? (
-          <View style={styles.centered}>
-            <ActivityIndicator size="large" color={colors.accent} />
-            <Text style={[styles.statusText, { color: colors.inkMuted, marginTop: space.md }]}>
+          {loading ? (
+            <View style={styles.centered}>
+              <ActivityIndicator size="large" color={colors.accent} />
+              <Text style={[styles.statusText, { color: colors.inkMuted, marginTop: space.md }]}>
+                {language === 'en'
+                  ? 'Scanning calendar and contacts…'
+                  : 'Cihaz takvimi ve rehber taranıyor…'}
+              </Text>
+            </View>
+          ) : permissionDenied ? (
+            <View style={[styles.centered, { paddingHorizontal: space.xl }]}>
+              <Feather name="lock" size={36} color={colors.accent} />
+              <Text style={[type.title, { color: colors.ink, marginTop: space.md, textAlign: 'center' }]}>
+                {language === 'en' ? 'Permissions Required' : 'İzin Gerekli'}
+              </Text>
+              <Text style={[type.meta, { color: colors.inkMuted, textAlign: 'center', marginTop: space.xs }]}>
+                {language === 'en'
+                  ? 'To import birthdays automatically, please grant calendar or contacts permission.'
+                  : 'Doğum günlerini otomatik aktarmak için takvim veya rehber erişim izni vermelisiniz.'}
+              </Text>
+              <PressableScale
+                onPress={loadCandidates}
+                style={[styles.primaryBtn, { backgroundColor: colors.ink, marginTop: space.lg }]}
+              >
+                <Text style={[styles.primaryBtnText, { color: colors.canvas }]}>
+                  {language === 'en' ? 'Grant Permission' : 'İzinleri Ver'}
+                </Text>
+              </PressableScale>
+            </View>
+          ) : candidates.length === 0 ? (
+            <View style={[styles.centered, { paddingHorizontal: space.xl }]}>
+              <Feather name="calendar" size={36} color={colors.inkFaint} />
+              <Text style={[type.title, { color: colors.ink, marginTop: space.md, textAlign: 'center' }]}>
+                {language === 'en' ? 'No Birthdays Found' : 'Doğum Günü Bulunamadı'}
+              </Text>
+              <Text style={[type.meta, { color: colors.inkMuted, textAlign: 'center', marginTop: space.xs, lineHeight: 18 }]}>
+                {language === 'en'
+                  ? 'No birthdays were found in your device calendars or contacts. If you use Google Calendar, ensure the "Birthdays" calendar is enabled and synced on your device.'
+                  : 'Cihazınızdaki takvimlerde veya rehberinizde kayıtlı doğum günü bulunamadı. Google Takvim kullanıyorsanız, Google Takvim uygulamasında "Doğum Günleri" takviminin açık ve eşitlenmiş olduğundan emin olun.'}
+              </Text>
+              <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.lg, flexWrap: 'wrap', justifyContent: 'center' }}>
+                <PressableScale
+                  onPress={loadCandidates}
+                  style={[styles.primaryBtn, { backgroundColor: colors.ink }]}
+                >
+                  <Text style={[styles.primaryBtnText, { color: colors.canvas }]}>
+                    {language === 'en' ? 'Rescan' : 'Tekrar Tara'}
+                  </Text>
+                </PressableScale>
+                <PressableScale
+                  onPress={handleOpenDiagnostic}
+                  style={[styles.secondaryBtn, { borderColor: colors.hairline, backgroundColor: colors.bone }]}
+                >
+                  <Feather name="file-text" size={14} color={colors.ink} />
+                  <Text style={[styles.secondaryBtnText, { color: colors.ink }]}>
+                    {language === 'en' ? 'Diagnostic Report' : 'Teşhis Raporu'}
+                  </Text>
+                </PressableScale>
+              </View>
+            </View>
+          ) : (
+            <View style={{ flex: 1 }}>
+              {/* Ara Araç Çubuğu: Seçim durumu & Tümünü seç */}
+              <View style={[styles.toolBar, { borderBottomColor: colors.hairline }]}>
+                <Text style={[type.meta, { color: colors.inkMuted }]}>
+                  {candidates.length} {language === 'en' ? 'found' : 'kişi bulundu'}  ·  {selectedCount}{' '}
+                  {language === 'en' ? 'selected' : 'seçildi'}
+                </Text>
+                <PressableScale onPress={toggleSelectAll} hitSlop={8}>
+                  <Text style={[styles.selectAllText, { color: colors.accent }]}>
+                    {candidates.every((c) => c.selected)
+                      ? (language === 'en' ? 'Deselect All' : 'Seçimi Kaldır')
+                      : (language === 'en' ? 'Select All' : 'Tümünü Seç')}
+                  </Text>
+                </PressableScale>
+              </View>
+
+              {/* Aday Listesi */}
+              <ScrollView
+                contentContainerStyle={styles.listContent}
+                showsVerticalScrollIndicator={false}
+              >
+                {candidates.map((item) => {
+                  const monthName = monthNames[item.birthMonth - 1] || `${item.birthMonth}. ay`;
+                  const dateDisplay = `${item.birthDay} ${monthName}${item.birthYear ? ` ${item.birthYear}` : ''}`;
+                  const sourceDisplay =
+                    item.source === 'both'
+                      ? (language === 'en' ? 'Calendar & Contacts' : 'Takvim & Rehber')
+                      : item.source === 'contacts'
+                      ? (language === 'en' ? 'Contacts' : 'Rehber')
+                      : (language === 'en' ? 'Calendar' : 'Takvim');
+
+                  return (
+                    <View
+                      key={item.id}
+                      style={[
+                        styles.candidateCard,
+                        {
+                          backgroundColor: item.selected ? colors.bone : 'transparent',
+                          borderColor: item.selected ? colors.accent : colors.hairline,
+                        },
+                      ]}
+                    >
+                      <PressableScale
+                        onPress={() => toggleCandidate(item.id)}
+                        style={styles.cardHeaderRow}
+                      >
+                        <Feather
+                          name={item.selected ? 'check-square' : 'square'}
+                          size={20}
+                          color={item.selected ? colors.accent : colors.inkFaint}
+                        />
+                        <View style={{ flex: 1, marginLeft: space.sm }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <Text style={[styles.candidateName, { color: colors.ink }]}>{item.name}</Text>
+                            {item.isAlreadyInDb && (
+                              <View style={[styles.alreadyBadge, { borderColor: colors.inkMuted }]}>
+                                <Text style={[styles.alreadyBadgeText, { color: colors.inkMuted }]}>
+                                  {language === 'en' ? 'In App' : 'Kayıtlı'}
+                                </Text>
+                              </View>
+                            )}
+                          </View>
+                          <Text style={[type.meta, { fontSize: 12, color: colors.inkMuted, marginTop: 2 }]}>
+                            {dateDisplay}  ·  {sourceDisplay}
+                          </Text>
+                        </View>
+                      </PressableScale>
+
+                      {/* Öncelik Kademesi Seçimi (Satır İçi) */}
+                      {item.selected && (
+                        <View style={[styles.tierRow, { borderTopColor: colors.hairline }]}>
+                          <Text style={[styles.tierRowLabel, { color: colors.inkMuted }]}>
+                            {language === 'en' ? 'Tier:' : 'Kademe:'}
+                          </Text>
+                          <View style={styles.tierPills}>
+                            {tierOptions.map((tierOpt: { value: PriorityTier; label: string }) => {
+                              const isTierSelected = item.selectedPriorityTier === tierOpt.value;
+                              return (
+                                <PressableScale
+                                  key={tierOpt.value}
+                                  onPress={() => setCandidateTier(item.id, tierOpt.value)}
+                                  style={[
+                                    styles.tierPill,
+                                    {
+                                      backgroundColor: isTierSelected ? colors.ink : 'transparent',
+                                      borderColor: isTierSelected ? colors.ink : colors.hairline,
+                                    },
+                                  ]}
+                                >
+                                  <Text
+                                    style={[
+                                      styles.tierPillText,
+                                      { color: isTierSelected ? colors.canvas : colors.inkMuted },
+                                    ]}
+                                  >
+                                    {tierOpt.label}
+                                  </Text>
+                                </PressableScale>
+                              );
+                            })}
+                          </View>
+                        </View>
+                      )}
+                    </View>
+                  );
+                })}
+              </ScrollView>
+
+              {/* Alt İşlem Çubuğu */}
+              <View style={[styles.footer, { borderTopColor: colors.hairline, backgroundColor: colors.canvas }]}>
+                <PressableScale
+                  onPress={handleImport}
+                  disabled={isImporting || selectedCount === 0}
+                  style={[
+                    styles.importBtn,
+                    { backgroundColor: colors.ink },
+                    (isImporting || selectedCount === 0) && { opacity: 0.5 },
+                  ]}
+                >
+                  <Feather name="download" size={16} color={colors.canvas} />
+                  <Text style={[styles.importBtnText, { color: colors.canvas }]}>
+                    {isImporting
+                      ? (language === 'en' ? 'Importing…' : 'Aktarılıyor…')
+                      : language === 'en'
+                      ? `Import Selected (${selectedCount})`
+                      : `Seçilenleri İçe Aktar (${selectedCount})`}
+                  </Text>
+                </PressableScale>
+              </View>
+            </View>
+          )}
+        </SafeAreaView>
+      </Modal>
+
+      {/* Teşhis Raporu Modal'ı */}
+      <Modal
+        visible={showDiagnostic}
+        animationType="slide"
+        onRequestClose={() => setShowDiagnostic(false)}
+      >
+        <SafeAreaView style={[styles.screen, { backgroundColor: colors.canvas }]}>
+          <View style={styles.header}>
+            <View style={{ flex: 1 }}>
+              <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
+                {language === 'en' ? 'Diagnostics' : 'Teşhis'}
+              </Text>
+              <Text style={[type.display, { marginTop: 4, color: colors.ink, fontSize: 22 }]}>
+                {language === 'en' ? 'Scan Diagnostic Report' : 'Tarama Teşhis Raporu'}
+              </Text>
+            </View>
+            <PressableScale onPress={() => setShowDiagnostic(false)} hitSlop={12} accessibilityLabel="Kapat">
+              <Feather name="x" size={22} color={colors.ink} />
+            </PressableScale>
+          </View>
+
+          <View style={[styles.toolBar, { borderBottomColor: colors.hairline }]}>
+            <Text style={[type.meta, { color: colors.inkMuted, flex: 1, fontSize: 12 }]}>
               {language === 'en'
-                ? 'Scanning calendar and contacts…'
-                : 'Cihaz takvimi ve rehber taranıyor…'}
+                ? 'You can copy or share this report to identify why birthdays are not being detected.'
+                : 'Doğum günlerinin neden algılanmadığını incelemek için bu raporu paylaşabilir veya kopyalayabilirsiniz.'}
             </Text>
           </View>
-        ) : permissionDenied ? (
-          <View style={[styles.centered, { paddingHorizontal: space.xl }]}>
-            <Feather name="lock" size={36} color={colors.accent} />
-            <Text style={[type.title, { color: colors.ink, marginTop: space.md, textAlign: 'center' }]}>
-              {language === 'en' ? 'Permissions Required' : 'İzin Gerekli'}
-            </Text>
-            <Text style={[type.meta, { color: colors.inkMuted, textAlign: 'center', marginTop: space.xs }]}>
-              {language === 'en'
-                ? 'To import birthdays automatically, please grant calendar or contacts permission.'
-                : 'Doğum günlerini otomatik aktarmak için takvim veya rehber erişim izni vermelisiniz.'}
-            </Text>
+
+          <ScrollView
+            style={{ flex: 1 }}
+            contentContainerStyle={{ padding: space.lg }}
+            showsVerticalScrollIndicator={true}
+          >
+            <View style={[styles.codeBox, { backgroundColor: colors.bone, borderColor: colors.hairline }]}>
+              <Text
+                selectable
+                style={[styles.codeText, { color: colors.ink }]}
+              >
+                {diagnosticText || (language === 'en' ? 'No scan run yet.' : 'Henüz tarama yapılmadı.')}
+              </Text>
+            </View>
+          </ScrollView>
+
+          <View style={[styles.footer, { borderTopColor: colors.hairline, backgroundColor: colors.canvas }]}>
             <PressableScale
-              onPress={loadCandidates}
-              style={[styles.primaryBtn, { backgroundColor: colors.ink, marginTop: space.lg }]}
+              onPress={handleShareDiagnostic}
+              style={[styles.importBtn, { backgroundColor: colors.ink }]}
             >
-              <Text style={[styles.primaryBtnText, { color: colors.canvas }]}>
-                {language === 'en' ? 'Grant Permission' : 'İzinleri Ver'}
+              <Feather name="share-2" size={16} color={colors.canvas} />
+              <Text style={[styles.importBtnText, { color: colors.canvas }]}>
+                {language === 'en' ? 'Share / Copy Report' : 'Raporu Paylaş / Kopyala'}
               </Text>
             </PressableScale>
           </View>
-        ) : candidates.length === 0 ? (
-          <View style={[styles.centered, { paddingHorizontal: space.xl }]}>
-            <Feather name="calendar" size={36} color={colors.inkFaint} />
-            <Text style={[type.title, { color: colors.ink, marginTop: space.md, textAlign: 'center' }]}>
-              {language === 'en' ? 'No Birthdays Found' : 'Doğum Günü Bulunamadı'}
-            </Text>
-            <Text style={[type.meta, { color: colors.inkMuted, textAlign: 'center', marginTop: space.xs }]}>
-              {language === 'en'
-                ? 'No birthdays were found in your device calendar or contacts.'
-                : 'Cihazınızdaki takvimlerde veya rehberinizde kayıtlı doğum günü bulunamadı.'}
-            </Text>
-          </View>
-        ) : (
-          <View style={{ flex: 1 }}>
-            {/* Ara Araç Çubuğu: Seçim durumu & Tümünü seç */}
-            <View style={[styles.toolBar, { borderBottomColor: colors.hairline }]}>
-              <Text style={[type.meta, { color: colors.inkMuted }]}>
-                {candidates.length} {language === 'en' ? 'found' : 'kişi bulundu'}  ·  {selectedCount}{' '}
-                {language === 'en' ? 'selected' : 'seçildi'}
-              </Text>
-              <PressableScale onPress={toggleSelectAll} hitSlop={8}>
-                <Text style={[styles.selectAllText, { color: colors.accent }]}>
-                  {candidates.every((c) => c.selected)
-                    ? (language === 'en' ? 'Deselect All' : 'Seçimi Kaldır')
-                    : (language === 'en' ? 'Select All' : 'Tümünü Seç')}
-                </Text>
-              </PressableScale>
-            </View>
-
-            {/* Aday Listesi */}
-            <ScrollView
-              contentContainerStyle={styles.listContent}
-              showsVerticalScrollIndicator={false}
-            >
-              {candidates.map((item) => {
-                const monthName = MONTH_NAMES_TR[item.birthMonth - 1] || `${item.birthMonth}. ay`;
-                const dateDisplay = `${item.birthDay} ${monthName}${item.birthYear ? ` ${item.birthYear}` : ''}`;
-                const sourceDisplay =
-                  item.source === 'both'
-                    ? (language === 'en' ? 'Calendar & Contacts' : 'Takvim & Rehber')
-                    : item.source === 'contacts'
-                    ? (language === 'en' ? 'Contacts' : 'Rehber')
-                    : (language === 'en' ? 'Calendar' : 'Takvim');
-
-                return (
-                  <View
-                    key={item.id}
-                    style={[
-                      styles.candidateCard,
-                      {
-                        backgroundColor: item.selected ? colors.bone : 'transparent',
-                        borderColor: item.selected ? colors.accent : colors.hairline,
-                      },
-                    ]}
-                  >
-                    <PressableScale
-                      onPress={() => toggleCandidate(item.id)}
-                      style={styles.cardHeaderRow}
-                    >
-                      <Feather
-                        name={item.selected ? 'check-square' : 'square'}
-                        size={20}
-                        color={item.selected ? colors.accent : colors.inkFaint}
-                      />
-                      <View style={{ flex: 1, marginLeft: space.sm }}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                          <Text style={[styles.candidateName, { color: colors.ink }]}>{item.name}</Text>
-                          {item.isAlreadyInDb && (
-                            <View style={[styles.alreadyBadge, { borderColor: colors.inkMuted }]}>
-                              <Text style={[styles.alreadyBadgeText, { color: colors.inkMuted }]}>
-                                {language === 'en' ? 'In App' : 'Kayıtlı'}
-                              </Text>
-                            </View>
-                          )}
-                        </View>
-                        <Text style={[type.meta, { fontSize: 12, color: colors.inkMuted, marginTop: 2 }]}>
-                          {dateDisplay}  ·  {sourceDisplay}
-                        </Text>
-                      </View>
-                    </PressableScale>
-
-                    {/* Öncelik Kademesi Seçimi (Satır İçi) */}
-                    {item.selected && (
-                      <View style={[styles.tierRow, { borderTopColor: colors.hairline }]}>
-                        <Text style={[styles.tierRowLabel, { color: colors.inkMuted }]}>
-                          {language === 'en' ? 'Tier:' : 'Kademe:'}
-                        </Text>
-                        <View style={styles.tierPills}>
-                          {TIER_OPTIONS.map((t) => {
-                            const isTierSelected = item.selectedPriorityTier === t.value;
-                            return (
-                              <PressableScale
-                                key={t.value}
-                                onPress={() => setCandidateTier(item.id, t.value)}
-                                style={[
-                                  styles.tierPill,
-                                  {
-                                    backgroundColor: isTierSelected ? colors.ink : 'transparent',
-                                    borderColor: isTierSelected ? colors.ink : colors.hairline,
-                                  },
-                                ]}
-                              >
-                                <Text
-                                  style={[
-                                    styles.tierPillText,
-                                    { color: isTierSelected ? colors.canvas : colors.inkMuted },
-                                  ]}
-                                >
-                                  {t.label}
-                                </Text>
-                              </PressableScale>
-                            );
-                          })}
-                        </View>
-                      </View>
-                    )}
-                  </View>
-                );
-              })}
-            </ScrollView>
-
-            {/* Alt İşlem Çubuğu */}
-            <View style={[styles.footer, { borderTopColor: colors.hairline, backgroundColor: colors.canvas }]}>
-              <PressableScale
-                onPress={handleImport}
-                disabled={isImporting || selectedCount === 0}
-                style={[
-                  styles.importBtn,
-                  { backgroundColor: colors.ink },
-                  (isImporting || selectedCount === 0) && { opacity: 0.5 },
-                ]}
-              >
-                <Feather name="download" size={16} color={colors.canvas} />
-                <Text style={[styles.importBtnText, { color: colors.canvas }]}>
-                  {isImporting
-                    ? (language === 'en' ? 'Importing…' : 'Aktarılıyor…')
-                    : language === 'en'
-                    ? `Import Selected (${selectedCount})`
-                    : `Seçilenleri İçe Aktar (${selectedCount})`}
-                </Text>
-              </PressableScale>
-            </View>
-          </View>
-        )}
-      </SafeAreaView>
-    </Modal>
+        </SafeAreaView>
+      </Modal>
+    </>
   );
 };
 
@@ -456,5 +574,30 @@ const styles = StyleSheet.create({
     fontFamily: fonts.sans,
     fontSize: 13,
     fontWeight: '600',
+  },
+  secondaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: space.xs,
+    paddingHorizontal: space.lg,
+    paddingVertical: 12,
+    borderRadius: 4,
+    borderWidth: hairlineWidth,
+  },
+  secondaryBtnText: {
+    fontFamily: fonts.sans,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  codeBox: {
+    padding: space.md,
+    borderRadius: 6,
+    borderWidth: hairlineWidth,
+  },
+  codeText: {
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+    fontSize: 12,
+    lineHeight: 18,
   },
 });

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Alert,
   Modal,
@@ -21,12 +21,41 @@ import {
 import { PressableScale } from './PressableScale';
 import { haptic } from './haptics';
 import { fonts, getThemeColors, hairlineWidth, space, type } from './theme';
-import { TIER_OPTIONS } from './labels';
+import { getTierOptions } from './labels';
+import { MONTHS_EN, MONTHS_TR } from './ContactRow';
 
-const MONTH_NAMES_TR = [
-  'Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran',
-  'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık',
-];
+const TEMPLATE_LOCALES: Record<string, { titleEn: string; descEn: string; placeholderEn: string }> = {
+  mothers_day: {
+    titleEn: "Mother's Day",
+    descEn: '2nd Sunday of May',
+    placeholderEn: 'Mom',
+  },
+  fathers_day: {
+    titleEn: "Father's Day",
+    descEn: '3rd Sunday of June',
+    placeholderEn: 'Dad',
+  },
+  valentines_day: {
+    titleEn: "Valentine's Day",
+    descEn: 'February 14',
+    placeholderEn: 'Darling',
+  },
+  new_year: {
+    titleEn: "New Year's Eve",
+    descEn: 'December 31',
+    placeholderEn: 'Friend',
+  },
+  teachers_day: {
+    titleEn: "Teachers' Day",
+    descEn: 'November 24',
+    placeholderEn: 'Teacher',
+  },
+  friendship_day: {
+    titleEn: 'Friendship Day',
+    descEn: 'July 30',
+    placeholderEn: 'Best Friend',
+  },
+};
 
 interface Props {
   visible: boolean;
@@ -45,10 +74,30 @@ export const CulturalCatalogModal: React.FC<Props> = ({ visible, onClose, onAdde
   const [buyGift, setBuyGift] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const tierOptions = useMemo(() => getTierOptions(language), [language]);
+  const monthNames = language === 'en' ? MONTHS_EN : MONTHS_TR;
+
+  const getTemplateInfo = (tmpl: CulturalEventTemplate) => {
+    if (language === 'en' && TEMPLATE_LOCALES[tmpl.key]) {
+      const loc = TEMPLATE_LOCALES[tmpl.key];
+      return {
+        title: loc.titleEn,
+        desc: loc.descEn,
+        placeholder: loc.placeholderEn,
+      };
+    }
+    return {
+      title: tmpl.title,
+      desc: tmpl.description,
+      placeholder: tmpl.defaultRecipientPlaceholder,
+    };
+  };
+
   const handleSelectTemplate = (tmpl: CulturalEventTemplate) => {
     haptic('selection');
     setSelectedTemplate(tmpl);
-    setRecipientName(tmpl.defaultRecipientPlaceholder);
+    const info = getTemplateInfo(tmpl);
+    setRecipientName(info.placeholder);
     setSelectedTier(tmpl.category === 'family' || tmpl.category === 'romantic' ? 1 : 2);
     setTargetBudget('');
     setBuyGift(true);
@@ -56,7 +105,8 @@ export const CulturalCatalogModal: React.FC<Props> = ({ visible, onClose, onAdde
 
   const handleSave = async () => {
     if (!selectedTemplate) return;
-    const finalName = recipientName.trim() || selectedTemplate.title;
+    const info = getTemplateInfo(selectedTemplate);
+    const finalName = recipientName.trim() || info.title;
     const eventDate = getTemplateEventDate(selectedTemplate);
 
     setIsSubmitting(true);
@@ -74,7 +124,7 @@ export const CulturalCatalogModal: React.FC<Props> = ({ visible, onClose, onAdde
         target_budget: isNaN(budgetNum as number) ? null : budgetNum,
         spent_amount: 0,
         buy_gift: buyGift ? 1 : 0,
-        notes: `${selectedTemplate.title} özel günü (${selectedTemplate.description}).`,
+        notes: `${info.title} (${info.desc}).`,
       });
 
       haptic('success');
@@ -111,7 +161,7 @@ export const CulturalCatalogModal: React.FC<Props> = ({ visible, onClose, onAdde
               {language === 'en' ? 'Cultural Events' : 'Özel Günler'}
             </Text>
           </View>
-          <PressableScale onPress={onClose} hitSlop={12} accessibilityLabel="Kapat">
+          <PressableScale onPress={onClose} hitSlop={12} accessibilityLabel={language === 'en' ? 'Close' : 'Kapat'}>
             <Feather name="x" size={22} color={colors.ink} />
           </PressableScale>
         </View>
@@ -126,8 +176,9 @@ export const CulturalCatalogModal: React.FC<Props> = ({ visible, onClose, onAdde
             </Text>
 
             {CULTURAL_EVENT_TEMPLATES.map((tmpl) => {
+              const info = getTemplateInfo(tmpl);
               const eventDate = getTemplateEventDate(tmpl);
-              const monthName = MONTH_NAMES_TR[eventDate.month - 1];
+              const monthName = monthNames[eventDate.month - 1];
               const dateDisplay = `${eventDate.day} ${monthName} ${eventDate.year}`;
 
               return (
@@ -138,7 +189,7 @@ export const CulturalCatalogModal: React.FC<Props> = ({ visible, onClose, onAdde
                 >
                   <View style={{ flex: 1 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      <Text style={[styles.templateTitle, { color: colors.ink }]}>{tmpl.title}</Text>
+                      <Text style={[styles.templateTitle, { color: colors.ink }]}>{info.title}</Text>
                       {tmpl.isDynamic && (
                         <View style={[styles.dynamicBadge, { borderColor: colors.accent }]}>
                           <Text style={[styles.dynamicBadgeText, { color: colors.accent }]}>
@@ -148,7 +199,7 @@ export const CulturalCatalogModal: React.FC<Props> = ({ visible, onClose, onAdde
                       )}
                     </View>
                     <Text style={[type.meta, { fontSize: 12, color: colors.inkMuted, marginTop: 4 }]}>
-                      {tmpl.description}  ·  <Text style={{ color: colors.ink, fontWeight: '600' }}>{dateDisplay}</Text>
+                      {info.desc}  ·  <Text style={{ color: colors.ink, fontWeight: '600' }}>{dateDisplay}</Text>
                     </Text>
                   </View>
                   <Feather name="chevron-right" size={18} color={colors.inkFaint} />
@@ -158,141 +209,146 @@ export const CulturalCatalogModal: React.FC<Props> = ({ visible, onClose, onAdde
           </ScrollView>
         ) : (
           /* 2. Seçilen Şablonu Özelleştirme & Ekleme Ekranı */
-          <ScrollView contentContainerStyle={styles.formContent} showsVerticalScrollIndicator={false}>
-            <PressableScale
-              onPress={() => setSelectedTemplate(null)}
-              style={styles.backBtn}
-              hitSlop={8}
-            >
-              <Feather name="arrow-left" size={16} color={colors.ink} />
-              <Text style={[styles.backBtnText, { color: colors.ink }]}>
-                {language === 'en' ? 'All Events' : 'Tüm Özel Günler'}
-              </Text>
-            </PressableScale>
+          (() => {
+            const info = getTemplateInfo(selectedTemplate);
+            return (
+              <ScrollView contentContainerStyle={styles.formContent} showsVerticalScrollIndicator={false}>
+                <PressableScale
+                  onPress={() => setSelectedTemplate(null)}
+                  style={styles.backBtn}
+                  hitSlop={8}
+                >
+                  <Feather name="arrow-left" size={16} color={colors.ink} />
+                  <Text style={[styles.backBtnText, { color: colors.ink }]}>
+                    {language === 'en' ? 'All Events' : 'Tüm Özel Günler'}
+                  </Text>
+                </PressableScale>
 
-            <View style={{ marginTop: space.md }}>
-              <Text style={[type.eyebrow, { color: colors.accent }]}>{selectedTemplate.description}</Text>
-              <Text style={[type.display, { color: colors.ink, fontSize: 24, marginTop: 4 }]}>
-                {selectedTemplate.title}
-              </Text>
-            </View>
-
-            {/* Tarih Özeti */}
-            {(() => {
-              const dt = getTemplateEventDate(selectedTemplate);
-              const mName = MONTH_NAMES_TR[dt.month - 1];
-              return (
-                <View style={[styles.dateBadgeBox, { backgroundColor: colors.bone, borderColor: colors.hairline }]}>
-                  <Feather name="calendar" size={16} color={colors.accent} />
-                  <Text style={[styles.dateBadgeText, { color: colors.ink }]}>
-                    {dt.day} {mName} {dt.year} {dt.isNextYear ? `(${language === 'en' ? 'Next Year' : 'Gelecek Yıl'})` : ''}
+                <View style={{ marginTop: space.md }}>
+                  <Text style={[type.eyebrow, { color: colors.accent }]}>{info.desc}</Text>
+                  <Text style={[type.display, { color: colors.ink, fontSize: 24, marginTop: 4 }]}>
+                    {info.title}
                   </Text>
                 </View>
-              );
-            })()}
 
-            {/* Kimin İçin? */}
-            <View style={{ marginTop: space.lg }}>
-              <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
-                {language === 'en' ? 'For whom? (e.g. Mom, Dad, Darling)' : 'Kimin için? (örn. Annem, Babam, Sevgilim)'}
-              </Text>
-              <TextInput
-                value={recipientName}
-                onChangeText={setRecipientName}
-                placeholder={selectedTemplate.defaultRecipientPlaceholder}
-                placeholderTextColor={colors.inkFaint}
-                selectionColor={colors.accent}
-                style={[styles.input, { color: colors.ink, borderBottomColor: colors.ink }]}
-              />
-            </View>
+                {/* Tarih Özeti */}
+                {(() => {
+                  const dt = getTemplateEventDate(selectedTemplate);
+                  const mName = monthNames[dt.month - 1];
+                  return (
+                    <View style={[styles.dateBadgeBox, { backgroundColor: colors.bone, borderColor: colors.hairline }]}>
+                      <Feather name="calendar" size={16} color={colors.accent} />
+                      <Text style={[styles.dateBadgeText, { color: colors.ink }]}>
+                        {dt.day} {mName} {dt.year} {dt.isNextYear ? `(${language === 'en' ? 'Next Year' : 'Gelecek Yıl'})` : ''}
+                      </Text>
+                    </View>
+                  );
+                })()}
 
-            {/* Öncelik Kademesi */}
-            <Text style={[type.eyebrow, { marginTop: space.lg, color: colors.inkMuted }]}>
-              {language === 'en' ? 'Relationship Tier' : 'Yakınlık'}
-            </Text>
-            <View style={styles.tierRow}>
-              {TIER_OPTIONS.map((t) => (
-                <PressableScale
-                  key={t.value}
-                  onPress={() => setSelectedTier(t.value)}
-                  style={styles.tierItem}
-                >
-                  <Text
-                    style={[
-                      styles.tierText,
-                      { color: colors.inkFaint },
-                      selectedTier === t.value && { color: colors.ink, fontFamily: fonts.serif },
-                    ]}
-                  >
-                    {t.label}
+                {/* Kimin İçin? */}
+                <View style={{ marginTop: space.lg }}>
+                  <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
+                    {language === 'en' ? 'For whom? (e.g. Mom, Dad, Darling)' : 'Kimin için? (örn. Annem, Babam, Sevgilim)'}
                   </Text>
-                  <View style={[styles.tierLine, selectedTier === t.value && { backgroundColor: colors.accent }]} />
+                  <TextInput
+                    value={recipientName}
+                    onChangeText={setRecipientName}
+                    placeholder={info.placeholder}
+                    placeholderTextColor={colors.inkFaint}
+                    selectionColor={colors.accent}
+                    style={[styles.input, { color: colors.ink, borderBottomColor: colors.ink }]}
+                  />
+                </View>
+
+                {/* Öncelik Kademesi */}
+                <Text style={[type.eyebrow, { marginTop: space.lg, color: colors.inkMuted }]}>
+                  {language === 'en' ? 'Relationship Tier' : 'Yakınlık'}
+                </Text>
+                <View style={styles.tierRow}>
+                  {tierOptions.map((item) => (
+                    <PressableScale
+                      key={item.value}
+                      onPress={() => setSelectedTier(item.value)}
+                      style={styles.tierItem}
+                    >
+                      <Text
+                        style={[
+                          styles.tierText,
+                          { color: colors.inkFaint },
+                          selectedTier === item.value && { color: colors.ink, fontFamily: fonts.serif },
+                        ]}
+                      >
+                        {item.label}
+                      </Text>
+                      <View style={[styles.tierLine, selectedTier === item.value && { backgroundColor: colors.accent }]} />
+                    </PressableScale>
+                  ))}
+                </View>
+
+                {/* Hediye Takibi Aç/Kapa */}
+                <PressableScale
+                  onPress={() => {
+                    haptic('selection');
+                    setBuyGift(!buyGift);
+                  }}
+                  style={[styles.giftToggleBox, { backgroundColor: colors.bone }]}
+                >
+                  <View style={{ flex: 1, paddingRight: space.md }}>
+                    <Text style={[styles.giftToggleTitle, { color: colors.ink }]}>
+                      {language === 'en' ? 'Track gift preparation?' : 'Hediye hazırlığı takip edilsin mi?'}
+                    </Text>
+                    <Text style={[type.meta, { fontSize: 12, color: colors.inkMuted, marginTop: 2 }]}>
+                      {buyGift
+                        ? (language === 'en' ? 'Gift status & reminders active.' : 'Hediye durumu ve hatırlatıcılar devrede.')
+                        : (language === 'en' ? 'Only date reminder.' : 'Yalnızca gün hatırlatması.')}
+                    </Text>
+                  </View>
+                  <Feather
+                    name={buyGift ? 'check-square' : 'square'}
+                    size={22}
+                    color={buyGift ? colors.accent : colors.inkMuted}
+                  />
                 </PressableScale>
-              ))}
-            </View>
 
-            {/* Hediye Takibi Aç/Kapa */}
-            <PressableScale
-              onPress={() => {
-                haptic('selection');
-                setBuyGift(!buyGift);
-              }}
-              style={[styles.giftToggleBox, { backgroundColor: colors.bone }]}
-            >
-              <View style={{ flex: 1, paddingRight: space.md }}>
-                <Text style={[styles.giftToggleTitle, { color: colors.ink }]}>
-                  {language === 'en' ? 'Track gift preparation?' : 'Hediye hazırlığı takip edilsin mi?'}
-                </Text>
-                <Text style={[type.meta, { fontSize: 12, color: colors.inkMuted, marginTop: 2 }]}>
-                  {buyGift
-                    ? (language === 'en' ? 'Gift status & reminders active.' : 'Hediye durumu ve hatırlatıcılar devrede.')
-                    : (language === 'en' ? 'Only date reminder.' : 'Yalnızca gün hatırlatması.')}
-                </Text>
-              </View>
-              <Feather
-                name={buyGift ? 'check-square' : 'square'}
-                size={22}
-                color={buyGift ? colors.accent : colors.inkMuted}
-              />
-            </PressableScale>
+                {/* Hedef Bütçe (Opsiyonel) */}
+                {buyGift && (
+                  <View style={{ marginTop: space.lg }}>
+                    <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
+                      {language === 'en' ? 'Target Budget (Optional)' : 'Hedef Bütçe (TL - İsteğe Bağlı)'}
+                    </Text>
+                    <TextInput
+                      value={targetBudget}
+                      onChangeText={setTargetBudget}
+                      placeholder={language === 'en' ? 'e.g. 1000' : 'örn: 1000'}
+                      placeholderTextColor={colors.inkFaint}
+                      keyboardType="numeric"
+                      selectionColor={colors.accent}
+                      style={[styles.input, { color: colors.ink, borderBottomColor: colors.ink }]}
+                    />
+                  </View>
+                )}
 
-            {/* Hedef Bütçe (Opsiyonel) */}
-            {buyGift && (
-              <View style={{ marginTop: space.lg }}>
-                <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
-                  {language === 'en' ? 'Target Budget (Optional)' : 'Hedef Bütçe (TL - İsteğe Bağlı)'}
-                </Text>
-                <TextInput
-                  value={targetBudget}
-                  onChangeText={setTargetBudget}
-                  placeholder="örn: 1000"
-                  placeholderTextColor={colors.inkFaint}
-                  keyboardType="numeric"
-                  selectionColor={colors.accent}
-                  style={[styles.input, { color: colors.ink, borderBottomColor: colors.ink }]}
-                />
-              </View>
-            )}
-
-            {/* Ekle Butonu */}
-            <PressableScale
-              onPress={handleSave}
-              disabled={isSubmitting}
-              style={[
-                styles.saveBtn,
-                { backgroundColor: colors.ink, marginTop: space.xl },
-                isSubmitting && { opacity: 0.6 },
-              ]}
-            >
-              <Text style={[styles.saveBtnText, { color: colors.canvas }]}>
-                {isSubmitting
-                  ? (language === 'en' ? 'Adding…' : 'Ekleniyor…')
-                  : language === 'en'
-                  ? 'Add to My Special Days'
-                  : 'Özel Günlerime Ekle'}
-              </Text>
-            </PressableScale>
-          </ScrollView>
+                {/* Ekle Butonu */}
+                <PressableScale
+                  onPress={handleSave}
+                  disabled={isSubmitting}
+                  style={[
+                    styles.saveBtn,
+                    { backgroundColor: colors.ink, marginTop: space.xl },
+                    isSubmitting && { opacity: 0.6 },
+                  ]}
+                >
+                  <Text style={[styles.saveBtnText, { color: colors.canvas }]}>
+                    {isSubmitting
+                      ? (language === 'en' ? 'Adding…' : 'Ekleniyor…')
+                      : language === 'en'
+                      ? 'Add to My Special Days'
+                      : 'Özel Günlerime Ekle'}
+                  </Text>
+                </PressableScale>
+              </ScrollView>
+            );
+          })()
         )}
       </SafeAreaView>
     </Modal>
@@ -312,12 +368,12 @@ const styles = StyleSheet.create({
   catalogList: {
     paddingHorizontal: space.lg,
     paddingVertical: space.md,
-    gap: space.sm,
+    gap: space.md,
+    paddingBottom: space.xxl,
   },
   templateCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     padding: space.md,
     borderRadius: 8,
     borderWidth: hairlineWidth,
@@ -328,10 +384,10 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   dynamicBadge: {
+    borderWidth: 1,
+    borderRadius: 4,
     paddingHorizontal: 6,
     paddingVertical: 1,
-    borderRadius: 10,
-    borderWidth: hairlineWidth,
   },
   dynamicBadgeText: {
     fontFamily: fonts.sans,
@@ -341,57 +397,46 @@ const styles = StyleSheet.create({
   formContent: {
     paddingHorizontal: space.lg,
     paddingVertical: space.md,
-    paddingBottom: space.xxl * 2,
+    paddingBottom: space.xxl,
   },
   backBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     paddingVertical: 4,
-    alignSelf: 'flex-start',
   },
   backBtnText: {
     fontFamily: fonts.sans,
     fontSize: 13,
+    letterSpacing: 0.3,
   },
   dateBadgeBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.sm,
-    padding: space.md,
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     borderRadius: 6,
     borderWidth: hairlineWidth,
-    marginTop: space.md,
+    alignSelf: 'flex-start',
+    marginTop: space.sm,
   },
   dateBadgeText: {
     fontFamily: fonts.sans,
-    fontSize: 14,
-    fontWeight: '600',
+    fontSize: 13,
+    fontWeight: '500',
   },
   input: {
     fontFamily: fonts.serif,
     fontSize: 18,
+    lineHeight: 26,
     paddingVertical: space.sm,
     borderBottomWidth: 1,
   },
-  tierRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    marginTop: space.sm,
-  },
-  tierItem: {
-    marginRight: space.lg,
-    paddingVertical: space.sm,
-  },
-  tierText: {
-    fontFamily: fonts.sans,
-    fontSize: 15,
-  },
-  tierLine: {
-    height: 2,
-    marginTop: 4,
-    backgroundColor: 'transparent',
-  },
+  tierRow: { flexDirection: 'row', flexWrap: 'wrap', marginTop: space.sm },
+  tierItem: { marginRight: space.lg, paddingVertical: space.sm },
+  tierText: { fontFamily: fonts.sans, fontSize: 15 },
+  tierLine: { height: 2, marginTop: 4, backgroundColor: 'transparent' },
   giftToggleBox: {
     padding: space.md,
     borderRadius: 8,
@@ -400,14 +445,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  giftToggleTitle: {
-    fontFamily: fonts.serif,
-    fontSize: 15,
-  },
+  giftToggleTitle: { fontFamily: fonts.serif, fontSize: 15 },
   saveBtn: {
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 15,
+    paddingVertical: 14,
     borderRadius: 4,
   },
   saveBtnText: {

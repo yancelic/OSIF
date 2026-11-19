@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState, ReactNode } from 'react';
+import { AppState } from 'react-native';
 import {
   ContactWithDetails,
   CreateContactInput,
@@ -12,6 +13,7 @@ import {
 import {
   initDatabase,
   getAllContactsSortedByUpcoming,
+  getContactById,
   createContact,
   updateContact,
   deleteContact as dbDeleteContact,
@@ -30,9 +32,33 @@ import {
 } from '../database';
 import { getRealTodayDate, shiftDateByDays } from '../services/dateService';
 import { notificationService } from '../services/notificationService';
-import { scheduleContactNotifications } from '../services/notificationScheduler';
-import { Language } from '../utils/i18n';
+import {
+  scheduleContactNotifications,
+  syncAllContactsNotifications,
+  cancelContactNotifications,
+  onGiftStatusChanged,
+  setOnNotificationTriggeredListener,
+  requestNotificationPermissions,
+  scheduleRealAlarmTest,
+  RealAlarmTestResult,
+} from '../services/notificationScheduler';
+import {
+  getLastNativeError,
+  getNotificationEngineName,
+  getPermissionsAsync,
+  getSystemDiagnosticsAsync,
+  NotificationEngineName,
+  OSIFSystemDiagnostics,
+} from '../services/safeNotifications';
+import { Language, TranslationKey, t as translate } from '../utils/i18n';
 import { refreshAppWidget } from '../widgets/widgetTaskHandler';
+
+export interface NotificationDiagnostics {
+  engineName: NotificationEngineName;
+  permissionStatus: string;
+  lastError: string | null;
+  native: OSIFSystemDiagnostics | null;
+}
 
 const GIFT_ORDER: GiftStatus[] = ['not_started', 'searching', 'ready'];
 
@@ -52,9 +78,11 @@ interface AppContextType {
   isMockActive: boolean;
   themeMode: ThemeMode;
   language: Language;
+  t: (key: TranslationKey, params?: Record<string, string | number>) => string;
   isDevMode: boolean;
   isReady: boolean;
   dbError: string | null;
+  retryLoad: () => Promise<void>;
   pendingNotifications: PendingNotification[];
   lastTriggeredAlert: string | null;
 
@@ -104,8 +132,13 @@ interface AppContextType {
   seedDatabase: () => Promise<void>;
 
   // Bildirimler
+  notificationDiagnostics: NotificationDiagnostics;
   triggerTestNotifications: (delaySeconds?: number) => void;
   refreshPendingNotifications: () => Promise<void>;
+  refreshNotificationDiagnostics: () => Promise<void>;
+  requestNotificationPermission: () => Promise<boolean>;
+  runRealAlarmTest: (delaySeconds?: number) => Promise<RealAlarmTestResult>;
+  resyncAllNotifications: () => Promise<void>;
   cancelNotification: (id: string) => Promise<void>;
   clearAllNotifications: () => Promise<void>;
 }
@@ -127,49 +160,183 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const [pendingNotifications, setPendingNotifications] = useState<PendingNotification[]>([]);
   const [lastTriggeredAlert, setLastTriggeredAlert] = useState<string | null>(null);
+  const [notificationDiagnostics, setNotificationDiagnostics] = useState<NotificationDiagnostics>({
+    engineName: getNotificationEngineName(),
+    permissionStatus: 'undetermined',
+    lastError: null,
+    native: null,
+  });
 
   const requestId = useRef(0);
   const systemDateRef = useRef(systemDate);
   systemDateRef.current = systemDate;
+  const isMockActiveRef = useRef(isMockActive);
+  isMockActiveRef.current = isMockActive;
+  const contactsRef = useRef(contacts);
+  contactsRef.current = contacts;
+  const lastLoadedDateRef = useRef<string | null>(null);
+  const dbErrorRef = useRef<string | null>(dbError);
+  dbErrorRef.current = dbError;
+  const isReadyRef = useRef<boolean>(isReady);
+  isReadyRef.current = isReady;
+  const isBootstrappingRef = useRef<boolean>(false);
 
-  const reload = useCallback(async () => {
+  const fetchAndSetContacts = useCallback(async (): Promise<ContactWithDetails[] | null> => {
     const id = ++requestId.current;
     try {
-      const list = await getAllContactsSortedByUpcoming(parseLocalDate(systemDateRef.current));
+      const targetDate = systemDateRef.current;
+      const list = await getAllContactsSortedByUpcoming(parseLocalDate(targetDate));
       if (id === requestId.current) {
         setContacts(list);
+        dbErrorRef.current = null;
         setDbError(null);
-        refreshAppWidget().catch(() => {});
+        lastLoadedDateRef.current = targetDate;
+        refreshAppWidget(list).catch(() => {});
       }
+      return list;
     } catch (e) {
-      setDbError(e instanceof Error ? e.message : String(e));
+      const message = e instanceof Error ? e.message : String(e);
+      dbErrorRef.current = message;
+      setDbError(message);
+      return null;
     }
   }, []);
 
-  // Açılış: şemayı hazırla, ayarları yükle, ardından kişileri yükle
+  const reload = useCallback(async () => {
+    await fetchAndSetContacts();
+  }, [fetchAndSetContacts]);
+
+  const refreshPendingNotifications = useCallback(async () => {
+    const list = await notificationService.getAllPendingNotifications();
+    setPendingNotifications([...list]);
+  }, []);
+
+  const refreshNotificationDiagnostics = useCallback(async () => {
+    try {
+      const [perm, nativeDiag] = await Promise.all([
+        getPermissionsAsync().catch(() => ({ status: 'denied', granted: false })),
+        getSystemDiagnosticsAsync().catch(() => null),
+      ]);
+      setNotificationDiagnostics({
+        engineName: getNotificationEngineName(),
+        permissionStatus: nativeDiag
+          ? (nativeDiag.notificationsEnabled ? 'granted' : 'denied')
+          : (perm?.status || 'denied'),
+        lastError: getLastNativeError(),
+        native: nativeDiag,
+      });
+    } catch {}
+  }, []);
+
+  const reloadAndSyncNotifications = useCallback(async () => {
+    const freshContacts = await fetchAndSetContacts();
+    if (freshContacts === null) {
+      return;
+    }
+    try {
+      await syncAllContactsNotifications(freshContacts);
+      await refreshPendingNotifications();
+      await refreshNotificationDiagnostics();
+    } catch (err) {
+      console.warn('Bildirim senkronizasyon uyarısı:', err);
+      await refreshNotificationDiagnostics();
+    }
+  }, [fetchAndSetContacts, refreshPendingNotifications, refreshNotificationDiagnostics]);
+
+  // Ön planda tetiklenen planlı bildirimleri dinle
   useEffect(() => {
-    (async () => {
-      try {
-        await initDatabase();
-        const savedTheme = await getAppSetting('themeMode');
-        if (savedTheme === 'light' || savedTheme === 'dark') {
-          setThemeMode(savedTheme);
-        }
-        const savedLang = await getAppSetting('language');
-        if (savedLang === 'tr' || savedLang === 'en') {
-          setLanguageState(savedLang);
-        }
-        const savedDevMode = await getAppSetting('dev_mode_enabled');
-        if (savedDevMode === '1') {
-          setIsDevMode(true);
-        }
-        await reload();
-        setIsReady(true);
-      } catch (e) {
-        setDbError(e instanceof Error ? e.message : String(e));
+    setOnNotificationTriggeredListener((event) => {
+      setLastTriggeredAlert(`İletildi: "${event.title}" — ${event.body}`);
+      refreshPendingNotifications().catch(() => {});
+      refreshNotificationDiagnostics().catch(() => {});
+    });
+    return () => {
+      setOnNotificationTriggeredListener(null);
+    };
+  }, [refreshPendingNotifications, refreshNotificationDiagnostics]);
+
+  // Açılış: şemayı hazırla, ayarları yükle, izin iste ve bildirimleri senkronize et
+  const bootstrapApp = useCallback(async () => {
+    if (isBootstrappingRef.current) return;
+    isBootstrappingRef.current = true;
+    try {
+      await initDatabase();
+      const savedTheme = await getAppSetting('themeMode');
+      if (savedTheme === 'light' || savedTheme === 'dark') {
+        setThemeMode(savedTheme);
       }
-    })();
-  }, [reload]);
+      const savedLang = await getAppSetting('language');
+      if (savedLang === 'tr' || savedLang === 'en') {
+        setLanguageState(savedLang);
+      }
+      const savedDevMode = await getAppSetting('dev_mode_enabled');
+      if (savedDevMode === '1') {
+        setIsDevMode(true);
+      }
+      const initialContacts = await fetchAndSetContacts();
+      if (initialContacts !== null) {
+        isReadyRef.current = true;
+        setIsReady(true);
+
+        // Kişi sayısı 0 olsa bile açılışta bildirim izni ve kanalı hazırla
+        await requestNotificationPermissions().catch(() => false);
+        await syncAllContactsNotifications(initialContacts).catch((err) =>
+          console.warn('Başlangıç bildirim senkronizasyon uyarısı:', err)
+        );
+        await refreshPendingNotifications();
+        await refreshNotificationDiagnostics();
+      }
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      dbErrorRef.current = message;
+      setDbError(message);
+    } finally {
+      isBootstrappingRef.current = false;
+    }
+  }, [fetchAndSetContacts, refreshPendingNotifications, refreshNotificationDiagnostics]);
+
+  useEffect(() => {
+    bootstrapApp();
+  }, [bootstrapApp]);
+
+  const retryLoad = useCallback(async () => {
+    if (!isReadyRef.current) {
+      await bootstrapApp();
+    } else {
+      await fetchAndSetContacts();
+    }
+  }, [bootstrapApp, fetchAndSetContacts]);
+
+  // Uygulama öne geldiğinde hata varsa yeniden dene, gün değiştiyse güncelle
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState !== 'active') return;
+      if (dbErrorRef.current !== null || !isReadyRef.current) {
+        retryLoad().catch(() => {});
+      }
+      if (!isMockActiveRef.current) {
+        const realToday = getRealTodayDate();
+        if (realToday !== systemDateRef.current) {
+          systemDateRef.current = realToday;
+          setSystemDateState(realToday);
+          fetchAndSetContacts()
+            .then((fresh) => {
+              if (fresh !== null) {
+                return syncAllContactsNotifications(fresh);
+              }
+              return undefined;
+            })
+            .then(() => refreshPendingNotifications())
+            .then(() => refreshNotificationDiagnostics())
+            .catch(() => {});
+          return;
+        }
+      }
+      refreshPendingNotifications().catch(() => {});
+      refreshNotificationDiagnostics().catch(() => {});
+    });
+    return () => subscription.remove();
+  }, [fetchAndSetContacts, refreshPendingNotifications, refreshNotificationDiagnostics, retryLoad]);
 
   const handleSetThemeMode = (mode: ThemeMode) => {
     setThemeMode(mode);
@@ -181,6 +348,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     await setAppSetting('language', lang);
   };
 
+  const t = useCallback(
+    (key: TranslationKey, params?: Record<string, string | number>) => {
+      return translate(key, language, params);
+    },
+    [language]
+  );
+
   const toggleDevMode = async (): Promise<boolean> => {
     const next = !isDevMode;
     setIsDevMode(next);
@@ -189,17 +363,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   useEffect(() => {
-    if (isReady) reload();
+    if (isReady && lastLoadedDateRef.current !== systemDate) {
+      reload();
+    }
   }, [systemDate, isReady, reload]);
-
-  const refreshPendingNotifications = async () => {
-    const list = await notificationService.getAllPendingNotifications();
-    setPendingNotifications([...list]);
-  };
 
   useEffect(() => {
     refreshPendingNotifications();
-  }, []);
+  }, [refreshPendingNotifications]);
 
   const selectedContact = contacts.find((c) => c.id === selectedContactId) || null;
 
@@ -216,6 +387,20 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setContacts((prev) => prev.map((c) => (c.id === contactId ? { ...c, gift_status: status } : c)));
     try {
       await updateGiftStatus(contactId, status);
+      try {
+        const freshContact =
+          (await getContactById(contactId, parseLocalDate(systemDateRef.current))) ||
+          contacts.find((c) => c.id === contactId);
+        const updatedContact = freshContact
+          ? { ...freshContact, gift_status: status }
+          : undefined;
+        await onGiftStatusChanged(contactId, status, updatedContact);
+        await refreshPendingNotifications();
+        await refreshNotificationDiagnostics();
+      } catch (notifErr) {
+        console.warn('Hediye durumu sonrası bildirim güncellenirken uyarı:', notifErr);
+        await refreshNotificationDiagnostics();
+      }
     } catch (e) {
       setDbError(e instanceof Error ? e.message : String(e));
       await reload();
@@ -232,9 +417,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const addContact = async (input: CreateContactInput) => {
     const created = await createContact(input);
     try {
-      await scheduleContactNotifications(created);
+      await scheduleContactNotifications(created, {
+        triggerImmediateIfTodayPassed: true,
+      });
+      await refreshPendingNotifications();
+      await refreshNotificationDiagnostics();
     } catch (err) {
       console.warn('Bildirim planlanırken uyarı:', err);
+      await refreshNotificationDiagnostics();
     }
     await reload();
   };
@@ -242,15 +432,27 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const updateContactFull = async (contactId: string, data: UpdateContactInput) => {
     const updated = await updateContact(contactId, data);
     try {
-      await scheduleContactNotifications(updated);
+      await scheduleContactNotifications(updated, {
+        triggerImmediateIfTodayPassed: true,
+      });
+      await refreshPendingNotifications();
+      await refreshNotificationDiagnostics();
     } catch (err) {
       console.warn('Bildirim güncellenirken uyarı:', err);
+      await refreshNotificationDiagnostics();
     }
     await reload();
   };
 
   const deleteContact = async (contactId: string) => {
     await dbDeleteContact(contactId);
+    try {
+      await cancelContactNotifications(contactId);
+      await refreshPendingNotifications();
+      await refreshNotificationDiagnostics();
+    } catch (err) {
+      console.warn('Bildirim iptal edilirken uyarı:', err);
+    }
     if (selectedContactId === contactId) {
       setSelectedContactId(null);
       setActiveScreen('dashboard');
@@ -309,7 +511,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const importDataJSON = async (json: string) => {
     const result = await importFullDatabaseJSON(json);
-    await reload();
+    await reloadAndSyncNotifications();
     return result;
   };
 
@@ -317,22 +519,37 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     candidates: Parameters<typeof batchImportCalendarCandidates>[0]
   ) => {
     const result = await batchImportCalendarCandidates(candidates);
-    await reload();
+    await reloadAndSyncNotifications();
     return result;
   };
 
   // --- Mock date ---
+  const triggerMockDateAlerts = (targetDateStr: string) => {
+    notificationService.triggerNotificationsForDate(
+      contacts,
+      targetDateStr,
+      (triggered) => {
+        setLastTriggeredAlert(`İletildi: "${triggered.title}" — ${triggered.body}`);
+        refreshPendingNotifications().catch(() => {});
+      }
+    );
+    refreshPendingNotifications().catch(() => {});
+  };
+
   const setMockDate = (newDate: string) => {
     setSystemDateState(newDate);
     setIsMockActive(true);
+    triggerMockDateAlerts(newDate);
   };
   const resetMockDate = () => {
     setSystemDateState(getRealTodayDate());
     setIsMockActive(false);
   };
   const shiftDate = (days: number) => {
-    setSystemDateState(shiftDateByDays(systemDate, days));
+    const nextDate = shiftDateByDays(systemDate, days);
+    setSystemDateState(nextDate);
     setIsMockActive(true);
+    triggerMockDateAlerts(nextDate);
   };
 
   // --- Veritabanı müdahalesi ---
@@ -343,15 +560,50 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setPendingNotifications([]);
     setLastTriggeredAlert('Veritabanı sıfırlandı. Tüm kayıtlar silindi.');
     await reload();
+    await refreshNotificationDiagnostics();
   };
 
   const seedDatabase = async () => {
     await seedDummyData();
     setLastTriggeredAlert('Dummy veri (Seed Data) SQLite\'a yüklendi.');
-    await reload();
+    await reloadAndSyncNotifications();
   };
 
   // --- Bildirimler ---
+  const requestNotificationPermission = async (): Promise<boolean> => {
+    const granted = await requestNotificationPermissions();
+    if (granted) {
+      await syncAllContactsNotifications(contactsRef.current).catch(() => {});
+      await refreshPendingNotifications();
+    }
+    await refreshNotificationDiagnostics();
+    return granted;
+  };
+
+  const runRealAlarmTest = async (delaySeconds: number = 15): Promise<RealAlarmTestResult> => {
+    const res = await scheduleRealAlarmTest(delaySeconds, language);
+    if (res.ok && res.triggerDate) {
+      const timeStr = res.triggerDate.toLocaleTimeString(
+        language === 'en' ? 'en-US' : 'tr-TR',
+        { hour: '2-digit', minute: '2-digit', second: '2-digit' }
+      );
+      setLastTriggeredAlert(
+        language === 'en'
+          ? `Real OS alarm set for ${timeStr} (${delaySeconds}s). You can swipe away the app now.`
+          : `Gerçek sistem alarmı ${timeStr} (${delaySeconds} sn sonrası) için kuruldu. Uygulamayı kapatıp bekleyebilirsiniz.`
+      );
+    } else if (res.error) {
+      setLastTriggeredAlert(`Hata: ${res.error}`);
+    }
+    await refreshPendingNotifications();
+    await refreshNotificationDiagnostics();
+    return res;
+  };
+
+  const resyncAllNotifications = async (): Promise<void> => {
+    await reloadAndSyncNotifications();
+  };
+
   const triggerTestNotifications = (delaySeconds: number = 5) => {
     setLastTriggeredAlert(`Bildirimler ${delaySeconds} saniye sonraya kuruldu. Sayaç başladı.`);
     notificationService.scheduleAllForTest(contacts, delaySeconds, (triggered) => {
@@ -364,11 +616,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const cancelNotification = async (id: string) => {
     await notificationService.cancelNotification(id);
     await refreshPendingNotifications();
+    await refreshNotificationDiagnostics();
   };
 
   const clearAllNotifications = async () => {
     await notificationService.clearAllNotifications();
     await refreshPendingNotifications();
+    await refreshNotificationDiagnostics();
     setLastTriggeredAlert('Tüm bildirimler iptal edildi ve liste temizlendi.');
   };
 
@@ -384,11 +638,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         isMockActive,
         themeMode,
         language,
+        t,
         isDevMode,
         isReady,
         dbError,
+        retryLoad,
         pendingNotifications,
         lastTriggeredAlert,
+        notificationDiagnostics,
         navigateTo,
         selectContact,
         setThemeMode: handleSetThemeMode,
@@ -413,6 +670,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         seedDatabase,
         triggerTestNotifications,
         refreshPendingNotifications,
+        refreshNotificationDiagnostics,
+        requestNotificationPermission,
+        runRealAlarmTest,
+        resyncAllNotifications,
         cancelNotification,
         clearAllNotifications,
         toggleDevMode,

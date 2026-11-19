@@ -1,0 +1,6 @@
+{
+  "name": "osif-alarm",
+  "version": "1.0.0",
+  "description": "Reliable Android AlarmManager + WorkManager notification scheduler for OSIF",
+  "main": "index.ts"
+}

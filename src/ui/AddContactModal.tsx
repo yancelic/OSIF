@@ -17,7 +17,16 @@ import { useApp } from '../context/AppContext';
 import { EventType, PriorityTier } from '../types/index';
 import { PressableScale } from './PressableScale';
 import { haptic } from './haptics';
-import { TIER_OPTIONS, formatDateInput, getDeviceDateConfig, parseDateInput } from './labels';
+import {
+  formatDateInput,
+  formatTimeInput,
+  getDeviceDateConfig,
+  getReminderDayOptions,
+  getTierOptions,
+  normalizeTimeInput,
+  parseDateInput,
+  toggleReminderDay,
+} from './labels';
 import { fonts, getThemeColors, hairlineWidth, space, type } from './theme';
 import { CulturalCatalogModal } from './CulturalCatalogModal';
 
@@ -27,14 +36,8 @@ interface Props {
   onCreated?: (contactId?: string) => void;
 }
 
-const EVENT_TYPE_OPTIONS: { key: EventType; label: string }[] = [
-  { key: 'birthday', label: 'Doğum Günü' },
-  { key: 'anniversary', label: 'Yıldönümü' },
-  { key: 'special', label: 'Özel Gün' },
-];
-
 export const AddContactModal: React.FC<Props> = ({ visible, onClose, onCreated }) => {
-  const { addContact, currentSystemDate, themeMode, language } = useApp();
+  const { addContact, currentSystemDate, themeMode, language, t } = useApp();
   const colors = getThemeColors(themeMode);
 
   const [formName, setFormName] = useState('');
@@ -46,9 +49,30 @@ export const AddContactModal: React.FC<Props> = ({ visible, onClose, onCreated }
   const [formShoes, setFormShoes] = useState('');
   const [formTargetBudget, setFormTargetBudget] = useState('');
   const [isCatalogOpen, setIsCatalogOpen] = useState(false);
+  const [useCustomReminders, setUseCustomReminders] = useState(false);
+  const [customDays, setCustomDays] = useState<number[]>([7, 0]);
+  const [customTime, setCustomTime] = useState('09:00');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const dateConfig = useMemo(() => getDeviceDateConfig(), []);
+  const reminderDayOptions = useMemo(() => getReminderDayOptions(language), [language]);
+
+  const toggleDayOption = (days: number) => {
+    haptic('selection');
+    setCustomDays((prev) => toggleReminderDay(prev, days));
+  };
+
+  const dateConfig = useMemo(() => getDeviceDateConfig(language), [language]);
+
+  const eventTypeOptions = useMemo(
+    () => [
+      { key: 'birthday' as EventType, label: t('eventTypeBirthday') },
+      { key: 'anniversary' as EventType, label: t('eventTypeAnniversary') },
+      { key: 'special' as EventType, label: t('eventTypeSpecial') },
+    ],
+    [t]
+  );
+
+  const tierOptions = useMemo(() => getTierOptions(language), [language]);
 
   const handleCreate = async () => {
     if (isSubmitting) return;
@@ -69,6 +93,12 @@ export const AddContactModal: React.FC<Props> = ({ visible, onClose, onCreated }
     setIsSubmitting(true);
     try {
       const budgetNum = formBuyGift && formTargetBudget.trim() ? parseFloat(formTargetBudget.replace(',', '.')) : null;
+      const effectiveCustomDays = useCustomReminders
+        ? (customDays.length > 0 ? customDays : [0])
+        : null;
+      const effectiveCustomTime = useCustomReminders
+        ? normalizeTimeInput(customTime, '09:00')
+        : null;
 
       await addContact({
         name: formName.trim(),
@@ -82,6 +112,8 @@ export const AddContactModal: React.FC<Props> = ({ visible, onClose, onCreated }
         event_type: formEventType,
         target_budget: isNaN(budgetNum as number) ? null : budgetNum,
         spent_amount: 0,
+        custom_notification_days: effectiveCustomDays ? JSON.stringify(effectiveCustomDays) : null,
+        custom_notification_time: effectiveCustomTime,
         buy_gift: formBuyGift ? 1 : 0,
       });
       haptic('success');
@@ -92,6 +124,9 @@ export const AddContactModal: React.FC<Props> = ({ visible, onClose, onCreated }
       setFormTargetBudget('');
       setFormEventType('birthday');
       setFormBuyGift(true);
+      setUseCustomReminders(false);
+      setCustomDays([7, 0]);
+      setCustomTime('09:00');
       onClose();
       if (onCreated) onCreated();
     } catch (e) {
@@ -114,14 +149,14 @@ export const AddContactModal: React.FC<Props> = ({ visible, onClose, onCreated }
           >
             <View style={styles.modalTop}>
               <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
-                {language === 'en' ? 'New Contact' : 'Yeni kayıt'}
+                {t('newContactModalTitle')}
               </Text>
-              <PressableScale onPress={onClose} hitSlop={12} accessibilityLabel="Kapat">
+              <PressableScale onPress={onClose} hitSlop={12} accessibilityLabel={t('close')}>
                 <Feather name="x" size={22} color={colors.ink} />
               </PressableScale>
             </View>
             <Text style={[type.display, { marginVertical: space.lg, color: colors.ink }]}>
-              {language === 'en' ? 'For whom?' : 'Kimin için?'}
+              {t('forWhom')}
             </Text>
 
             {/* Kültürel Özel Gün Kısayolu */}
@@ -134,21 +169,19 @@ export const AddContactModal: React.FC<Props> = ({ visible, onClose, onCreated }
             >
               <Feather name="gift" size={14} color={colors.accent} />
               <Text style={[styles.catalogShortcutText, { color: colors.ink }]}>
-                {language === 'en'
-                  ? 'Pick from Special Days (Mother\'s Day, New Year…)'
-                  : 'Özel Gün Seç (Anneler Günü, Yılbaşı…)'}
+                {t('pickSpecialDayShortcut')}
               </Text>
             </PressableScale>
 
             {/* İsim */}
             <View style={{ marginTop: space.lg }}>
               <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
-                {language === 'en' ? 'Name' : 'İsim'}
+                {t('name')}
               </Text>
               <TextInput
                 value={formName}
                 onChangeText={setFormName}
-                placeholder={language === 'en' ? 'Full Name' : 'Ad Soyad'}
+                placeholder={t('namePlaceholder')}
                 placeholderTextColor={colors.inkFaint}
                 selectionColor={colors.accent}
                 style={[styles.input, { color: colors.ink, borderBottomColor: colors.ink, fontSize: 26, lineHeight: 34 }]}
@@ -172,10 +205,10 @@ export const AddContactModal: React.FC<Props> = ({ visible, onClose, onCreated }
 
             {/* Etkinlik Türü */}
             <Text style={[type.eyebrow, { marginTop: space.lg, color: colors.inkMuted }]}>
-              {language === 'en' ? 'Event Type' : 'Etkinlik Türü'}
+              {t('eventType')}
             </Text>
             <View style={styles.tierRow}>
-              {EVENT_TYPE_OPTIONS.map((opt) => (
+              {eventTypeOptions.map((opt) => (
                 <PressableScale
                   key={opt.key}
                   hapticProfile="selection"
@@ -192,21 +225,21 @@ export const AddContactModal: React.FC<Props> = ({ visible, onClose, onCreated }
 
             {/* Yakınlık */}
             <Text style={[type.eyebrow, { marginTop: space.lg, color: colors.inkMuted }]}>
-              {language === 'en' ? 'Relationship Tier' : 'Yakınlık'}
+              {t('relationshipTier')}
             </Text>
             <View style={styles.tierRow}>
-              {TIER_OPTIONS.map((t) => (
+              {tierOptions.map((item) => (
                 <PressableScale
-                  key={t.value}
+                  key={item.value}
                   hapticProfile="selection"
                   scaleTo={0.94}
-                  onPress={() => setFormTier(t.value)}
+                  onPress={() => setFormTier(item.value)}
                   style={styles.tierItem}
                 >
-                  <Text style={[styles.tierText, { color: colors.inkFaint }, formTier === t.value && { color: colors.ink, fontFamily: fonts.serif }]}>
-                    {t.label}
+                  <Text style={[styles.tierText, { color: colors.inkFaint }, formTier === item.value && { color: colors.ink, fontFamily: fonts.serif }]}>
+                    {item.label}
                   </Text>
-                  <View style={[styles.tierLine, formTier === t.value && { backgroundColor: colors.accent }]} />
+                  <View style={[styles.tierLine, formTier === item.value && { backgroundColor: colors.accent }]} />
                 </PressableScale>
               ))}
             </View>
@@ -221,12 +254,10 @@ export const AddContactModal: React.FC<Props> = ({ visible, onClose, onCreated }
             >
               <View style={{ flex: 1, paddingRight: space.md }}>
                 <Text style={[styles.giftToggleTitle, { color: colors.ink }]}>
-                  {language === 'en' ? 'Buy a gift for this person?' : 'Bu kişi için hediye alınacak mı?'}
+                  {t('buyGiftQuestion')}
                 </Text>
                 <Text style={[type.meta, { fontSize: 12, color: colors.inkMuted, marginTop: 2 }]}>
-                  {formBuyGift
-                    ? (language === 'en' ? 'Gift & birthday reminders will be sent.' : 'Hediye ve doğum günü hatırlatması gönderilir.')
-                    : (language === 'en' ? 'Only birthday reminder will be sent.' : 'Yalnızca doğum günü hatırlatması gönderilir.')}
+                  {formBuyGift ? t('giftTrackingNoticeEnabled') : t('giftTrackingNoticeDisabled')}
                 </Text>
               </View>
               <Feather
@@ -242,12 +273,12 @@ export const AddContactModal: React.FC<Props> = ({ visible, onClose, onCreated }
                 {/* Hedef Bütçe */}
                 <View style={{ marginTop: space.lg }}>
                   <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
-                    {language === 'en' ? 'Target Budget (Optional)' : 'Hedef Bütçe (TL - İsteğe Bağlı)'}
+                    {t('targetBudget')}
                   </Text>
                   <TextInput
                     value={formTargetBudget}
                     onChangeText={setFormTargetBudget}
-                    placeholder="örn: 1000"
+                    placeholder={language === 'en' ? 'e.g. 1000' : 'örn: 1000'}
                     placeholderTextColor={colors.inkFaint}
                     keyboardType="numeric"
                     selectionColor={colors.accent}
@@ -259,7 +290,7 @@ export const AddContactModal: React.FC<Props> = ({ visible, onClose, onCreated }
                 <View style={{ flexDirection: 'row', gap: space.lg, marginTop: space.lg }}>
                   <View style={{ flex: 1 }}>
                     <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
-                      {language === 'en' ? 'Clothing Size' : 'Kıyafet Bedeni'}
+                      {t('clothingSize')}
                     </Text>
                     <TextInput
                       value={formClothing}
@@ -271,7 +302,7 @@ export const AddContactModal: React.FC<Props> = ({ visible, onClose, onCreated }
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
-                      {language === 'en' ? 'Shoe Size' : 'Ayakkabı Numarası'}
+                      {t('shoeSize')}
                     </Text>
                     <TextInput
                       value={formShoes}
@@ -285,6 +316,69 @@ export const AddContactModal: React.FC<Props> = ({ visible, onClose, onCreated }
               </>
             )}
 
+            {/* Özel Hatırlatma Ayarları */}
+            <View style={{ marginTop: space.xl, paddingVertical: space.md, borderTopWidth: hairlineWidth, borderTopColor: colors.hairline }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
+                  {t('customReminderDays')}
+                </Text>
+                <PressableScale
+                  onPress={() => {
+                    haptic('selection');
+                    setUseCustomReminders(!useCustomReminders);
+                  }}
+                  style={styles.toggleBtn}
+                >
+                  <Text style={[styles.toggleText, { color: useCustomReminders ? colors.accent : colors.inkFaint }]}>
+                    {useCustomReminders ? t('customActive') : t('defaultRules')}
+                  </Text>
+                </PressableScale>
+              </View>
+
+              {useCustomReminders && (
+                <View style={{ marginTop: space.md }}>
+                  <Text style={[type.meta, { color: colors.inkMuted, marginBottom: space.sm, fontSize: 12 }]}>
+                    {t('selectNotificationDays')}
+                  </Text>
+                  <View style={styles.chipRow}>
+                    {reminderDayOptions.map((item) => {
+                      const selected = customDays.includes(item.days);
+                      return (
+                        <PressableScale
+                          key={item.days}
+                          onPress={() => toggleDayOption(item.days)}
+                          style={[
+                            styles.chip,
+                            { borderColor: selected ? colors.accent : colors.hairline, backgroundColor: selected ? colors.bone : 'transparent' },
+                          ]}
+                        >
+                          <Text style={[styles.chipText, { color: selected ? colors.accent : colors.inkMuted }]}>
+                            {item.label}
+                          </Text>
+                        </PressableScale>
+                      );
+                    })}
+                  </View>
+
+                  <View style={{ marginTop: space.md, flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+                    <Text style={[type.meta, { color: colors.ink }]}>
+                      {language === 'en' ? 'Reminder Time:' : 'Hatırlatma Saati:'}
+                    </Text>
+                    <TextInput
+                      value={customTime}
+                      onChangeText={(text) => setCustomTime(formatTimeInput(text))}
+                      onBlur={() => setCustomTime((prev) => normalizeTimeInput(prev, '09:00'))}
+                      placeholder="09:00"
+                      placeholderTextColor={colors.inkFaint}
+                      keyboardType="numbers-and-punctuation"
+                      maxLength={5}
+                      style={[styles.timeInput, { color: colors.ink, borderBottomColor: colors.ink }]}
+                    />
+                  </View>
+                </View>
+              )}
+            </View>
+
             <PressableScale
               onPress={handleCreate}
               disabled={isSubmitting}
@@ -296,9 +390,7 @@ export const AddContactModal: React.FC<Props> = ({ visible, onClose, onCreated }
               ]}
             >
               <Text style={[styles.fabText, { color: colors.canvas }]}>
-                {isSubmitting
-                  ? (language === 'en' ? 'Saving…' : 'Kaydediliyor…')
-                  : (language === 'en' ? 'Save' : 'Kaydet')}
+                {isSubmitting ? t('saving') : t('save')}
               </Text>
             </PressableScale>
           </ScrollView>
@@ -371,4 +463,22 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   giftToggleTitle: { fontFamily: fonts.serif, fontSize: 15 },
+  timeInput: {
+    fontFamily: fonts.serif,
+    fontSize: 18,
+    width: 70,
+    textAlign: 'center',
+    paddingVertical: 4,
+    borderBottomWidth: 1,
+  },
+  toggleBtn: { paddingVertical: 4, paddingHorizontal: 8 },
+  toggleText: { fontFamily: fonts.sans, fontSize: 12, letterSpacing: 0.5 },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  chip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderWidth: 1,
+    borderRadius: 16,
+  },
+  chipText: { fontFamily: fonts.sans, fontSize: 12 },
 });

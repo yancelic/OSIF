@@ -1,10 +1,23 @@
 import * as Localization from 'expo-localization';
 import { EventType, GiftStatus, GiftTagType, PriorityTier } from '../types/index';
+import { Language } from '../utils/i18n';
 
 export const GIFT_STATUS_LABEL: Record<GiftStatus, string> = {
   not_started: 'Başlanmadı',
   searching: 'Araştırılıyor',
   ready: 'Hazır',
+};
+
+export const getGiftStatusLabel = (status: GiftStatus, lang: Language = 'tr'): string => {
+  if (lang === 'en') {
+    switch (status) {
+      case 'not_started': return 'Not Started';
+      case 'searching': return 'Searching';
+      case 'ready': return 'Ready';
+      default: return status;
+    }
+  }
+  return GIFT_STATUS_LABEL[status] || status;
 };
 
 export const TIER_LABEL: Record<PriorityTier, string> = {
@@ -13,10 +26,28 @@ export const TIER_LABEL: Record<PriorityTier, string> = {
   3: 'Tanıdık',
 };
 
+export const getTierLabel = (tier: PriorityTier, lang: Language = 'tr'): string => {
+  if (lang === 'en') {
+    switch (tier) {
+      case 1: return 'Closest';
+      case 2: return 'Friend';
+      case 3: return 'Acquaintance';
+      default: return 'Friend';
+    }
+  }
+  return TIER_LABEL[tier] || 'Arkadaş';
+};
+
 export const TIER_OPTIONS: { value: PriorityTier; label: string }[] = [
   { value: 1, label: TIER_LABEL[1] },
   { value: 2, label: TIER_LABEL[2] },
   { value: 3, label: TIER_LABEL[3] },
+];
+
+export const getTierOptions = (lang: Language = 'tr'): { value: PriorityTier; label: string }[] => [
+  { value: 1, label: getTierLabel(1, lang) },
+  { value: 2, label: getTierLabel(2, lang) },
+  { value: 3, label: getTierLabel(3, lang) },
 ];
 
 export type DateFormatOrder = 'DMY' | 'MDY' | 'YMD';
@@ -35,63 +66,65 @@ export interface DateLocaleConfig {
  * - ABD (en-US): MM/DD/YYYY (order: 'MDY', separator: '/')
  * - ISO / Doğu Asya: YYYY-MM-DD (order: 'YMD', separator: '-')
  */
-export const getDeviceDateConfig = (): DateLocaleConfig => {
-  let lang = 'tr';
-  let region = 'TR';
+export const getDeviceDateConfig = (appLang?: Language): DateLocaleConfig => {
+  let lang: string = appLang || 'tr';
+  let region: string = appLang === 'en' ? 'US' : 'TR';
 
-  try {
-    const locales = Localization.getLocales();
-    if (locales && locales.length > 0) {
-      if (locales[0].languageCode) lang = locales[0].languageCode.toLowerCase();
-      if (locales[0].regionCode) region = locales[0].regionCode.toUpperCase();
-    }
-  } catch {
+  if (!appLang) {
     try {
-      const resolved = Intl.DateTimeFormat().resolvedOptions().locale;
-      if (resolved) {
-        const parts = resolved.split('-');
-        lang = parts[0].toLowerCase();
-        if (parts[1]) region = parts[1].toUpperCase();
+      const locales = Localization.getLocales();
+      if (locales && locales.length > 0) {
+        if (locales[0].languageCode) lang = locales[0].languageCode.toLowerCase();
+        if (locales[0].regionCode) region = locales[0].regionCode.toUpperCase();
       }
-    } catch {}
+    } catch {
+      try {
+        const resolved = Intl.DateTimeFormat().resolvedOptions().locale;
+        if (resolved) {
+          const parts = resolved.split('-');
+          lang = parts[0].toLowerCase();
+          if (parts[1]) region = parts[1].toUpperCase();
+        }
+      } catch {}
+    }
   }
 
-  // 1. Türkçe veya Türkiye bölgesi -> GG.AA.YYYY
-  if (lang === 'tr' || region === 'TR') {
+  // 1. Türkçe veya Türkiye bölgesi -> GG.AA veya GG.AA.YYYY
+  if (lang === 'tr' || (!appLang && region === 'TR')) {
     return {
       order: 'DMY',
       separator: '.',
-      label: 'Doğum tarihi (GG.AA.YYYY)',
-      placeholder: '25.11.1994',
+      label: 'Doğum tarihi (GG.AA veya GG.AA.YYYY)',
+      placeholder: '25.11 veya 25.11.1994',
     };
   }
 
-  // 2. ABD (en-US / region === 'US') -> MM/DD/YYYY
+  // 2. ABD (en-US / region === 'US') -> MM/DD or MM/DD/YYYY
   if (region === 'US') {
     return {
       order: 'MDY',
       separator: '/',
-      label: 'Date of birth (MM/DD/YYYY)',
-      placeholder: '11/25/1994',
+      label: 'Date of birth (MM/DD or MM/DD/YYYY)',
+      placeholder: '11/25 or 11/25/1994',
     };
   }
 
-  // 3. YMD kullanan diller/ülkeler -> YYYY-MM-DD
+  // 3. YMD kullanan diller/ülkeler -> MM-DD or YYYY-MM-DD
   if (['ja', 'zh', 'ko'].includes(lang) || ['JP', 'CN', 'KR'].includes(region)) {
     return {
       order: 'YMD',
       separator: '-',
-      label: 'Date of birth (YYYY-MM-DD)',
-      placeholder: '1994-11-25',
+      label: 'Date of birth (MM-DD or YYYY-MM-DD)',
+      placeholder: '11-25 or 1994-11-25',
     };
   }
 
-  // 4. Varsayılan Avrupa / DMY -> DD.MM.YYYY
+  // 4. Varsayılan Avrupa / DMY -> DD.MM or DD.MM.YYYY
   return {
     order: 'DMY',
     separator: '.',
-    label: lang === 'tr' ? 'Doğum tarihi (GG.AA.YYYY)' : 'Date of birth (DD.MM.YYYY)',
-    placeholder: '25.11.1994',
+    label: lang === 'tr' ? 'Doğum tarihi (GG.AA veya GG.AA.YYYY)' : 'Date of birth (DD.MM or DD.MM.YYYY)',
+    placeholder: '25.11 or 25.11.1994',
   };
 };
 
@@ -288,6 +321,36 @@ export const formatDateInput = (text: string, config?: DateLocaleConfig, referen
     }
   }
 
+  // YMD formatında sadece ay ve gün giriliyorsa (örn. 11-25)
+  const isMonthDayOnly = /^\d{1,2}[.\-/ ]/.test(text) || (clean.length <= 4 && (text.includes('-') || text.includes('.') || text.includes('/')));
+  if (isMonthDayOnly) {
+    let monthPart = clean.slice(0, 2);
+    let dayPart = clean.slice(2, 4);
+
+    let monthNum: number | null = null;
+    if (monthPart.length === 2) {
+      let m = Number(monthPart);
+      if (m > 12) m = 12;
+      if (m === 0) m = 1;
+      monthNum = m;
+      monthPart = pad2(m);
+    }
+
+    if (dayPart.length === 2) {
+      let d = Number(dayPart);
+      const limit = monthNum ? getDaysInMonth(monthNum, null) : 31;
+      if (d > limit) d = limit;
+      if (d === 0) d = 1;
+      dayPart = pad2(d);
+    }
+
+    if (clean.length <= 2) {
+      if (clean.length === 2 && endsWithSep) return monthPart + separator;
+      return monthPart;
+    }
+    return monthPart + separator + dayPart;
+  }
+
   let yearPart = clean.slice(0, 4);
   let monthPart = clean.slice(4, 6);
   let dayPart = clean.slice(6, 8);
@@ -337,32 +400,28 @@ export const formatDateInput = (text: string, config?: DateLocaleConfig, referen
 
 /**
  * Kullanıcı girdisini cihaz diline veya standart ISO formatına göre doğrular ve { year, month, day } nesnesine ayırır.
+ * Yıl girilmesi isteğe bağlıdır; yıl girilmediğinde year değeri null döner.
  * Geçersiz veya takvim dışı tarihlerde null döner.
  */
 export const parseDateInput = (
   value: string,
   order?: DateFormatOrder
-): { year: number; month: number; day: number } | null => {
+): { year: number | null; month: number; day: number } | null => {
   const trimmed = value.trim();
+  if (!trimmed) return null;
   const defaultOrder = order ?? getDeviceDateConfig().order;
 
   // Ayırıcıları (., -, /, boşluk) tek tip yapalım
   const parts = trimmed.split(/[.\-/ ]+/).filter(Boolean);
-  if (parts.length !== 3) return null;
 
-  let year: number;
+  let year: number | null = null;
   let month: number;
   let day: number;
 
-  // Eğer ilk parça 4 haneli ise (örn. 1994-11-25 veya 1994.11.25)
-  if (parts[0].length === 4) {
-    year = Number(parts[0]);
-    month = Number(parts[1]);
-    day = Number(parts[2]);
-  } else if (parts[2].length === 4) {
-    // Son parça yıl ise (örn. 25.11.1994 veya 11/25/1994)
-    year = Number(parts[2]);
-    if (defaultOrder === 'MDY') {
+  if (parts.length === 2) {
+    // Sadece gün ve ay girilmiş (Yıl girilmemiş)
+    year = null;
+    if (defaultOrder === 'MDY' || defaultOrder === 'YMD') {
       month = Number(parts[0]);
       day = Number(parts[1]);
     } else {
@@ -370,21 +429,80 @@ export const parseDateInput = (
       day = Number(parts[0]);
       month = Number(parts[1]);
     }
+  } else if (parts.length === 3) {
+    // Yıl ile birlikte girilmiş
+    if (parts[0].length === 4) {
+      // YYYY-MM-DD
+      year = Number(parts[0]);
+      month = Number(parts[1]);
+      day = Number(parts[2]);
+    } else if (parts[2].length === 4 || parts[2].length === 2) {
+      // DD.MM.YYYY veya MM/DD/YYYY (2 veya 4 haneli yıl)
+      let y = Number(parts[2]);
+      if (parts[2].length === 2) {
+        const currentYear = new Date().getFullYear();
+        const currentCentury = Math.floor(currentYear / 100) * 100;
+        const current2Digit = currentYear % 100;
+        y = y > current2Digit ? currentCentury - 100 + y : currentCentury + y;
+      }
+      year = y;
+      if (defaultOrder === 'MDY') {
+        month = Number(parts[0]);
+        day = Number(parts[1]);
+      } else {
+        // DMY (Türkçe ve genel)
+        day = Number(parts[0]);
+        month = Number(parts[1]);
+      }
+    } else {
+      return null;
+    }
+  } else if (parts.length === 1 && /^\d{4}$/.test(trimmed)) {
+    // Ayırıcısız 4 hane (örn. 2511)
+    year = null;
+    if (defaultOrder === 'MDY' || defaultOrder === 'YMD') {
+      month = Number(trimmed.slice(0, 2));
+      day = Number(trimmed.slice(2, 4));
+    } else {
+      day = Number(trimmed.slice(0, 2));
+      month = Number(trimmed.slice(2, 4));
+    }
+  } else if (parts.length === 1 && /^\d{8}$/.test(trimmed)) {
+    // Ayırıcısız 8 hane (örn. 25111994 veya 19941125)
+    if (defaultOrder === 'YMD') {
+      year = Number(trimmed.slice(0, 4));
+      month = Number(trimmed.slice(4, 6));
+      day = Number(trimmed.slice(6, 8));
+    } else if (defaultOrder === 'MDY') {
+      month = Number(trimmed.slice(0, 2));
+      day = Number(trimmed.slice(2, 4));
+      year = Number(trimmed.slice(4, 8));
+    } else {
+      day = Number(trimmed.slice(0, 2));
+      month = Number(trimmed.slice(2, 4));
+      year = Number(trimmed.slice(4, 8));
+    }
   } else {
     return null;
   }
 
   // Mantıksal aralık kontrolü
-  if (isNaN(year) || isNaN(month) || isNaN(day)) return null;
-  if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  if (isNaN(month) || isNaN(day)) return null;
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
 
-  // Takvimsel doğrulama (örn. artık yıl ve ay gün sayısı denetimi, 31 Şubat engelleme)
-  const maxDay = getDaysInMonth(month, year);
-  if (day > maxDay) return null;
+  if (year !== null) {
+    if (isNaN(year) || year < 1900 || year > 2100) return null;
+    const maxDay = getDaysInMonth(month, year);
+    if (day > maxDay) return null;
 
-  const dateObj = new Date(year, month - 1, day);
-  if (dateObj.getFullYear() !== year || dateObj.getMonth() !== month - 1 || dateObj.getDate() !== day) {
-    return null;
+    const dateObj = new Date(year, month - 1, day);
+    if (dateObj.getFullYear() !== year || dateObj.getMonth() !== month - 1 || dateObj.getDate() !== day) {
+      return null;
+    }
+  } else {
+    // Yıl girilmemişse ayın maksimum gün sayısı denetlenir (artık yıl olasılığı için Şubat 29'a izin verilir)
+    const maxDay = getDaysInMonth(month, null);
+    if (day > maxDay) return null;
   }
 
   return { year, month, day };
@@ -443,7 +561,21 @@ export const getTurkishPossessive = (name: string): string => {
  * Kişi detay ekranındaki hediye fikri / zevk / hoşlanmaz türlerine göre
  * kullanıcı dostu ve dinamik placeholder metnini döner.
  */
-export const getComposerPlaceholder = (type: GiftTagType, name?: string): string => {
+export const getComposerPlaceholder = (type: GiftTagType, name?: string, lang: Language = 'tr'): string => {
+  if (lang === 'en') {
+    switch (type) {
+      case 'wishlist_item':
+        return 'A new gift idea…';
+      case 'like':
+        return name && name.trim()
+          ? `One of ${name}'s tastes…`
+          : 'One of their tastes…';
+      case 'dislike':
+        return 'Things they dislike…';
+      default:
+        return 'A new note…';
+    }
+  }
   switch (type) {
     case 'wishlist_item':
       return 'Yeni bir hediye fikri…';
@@ -555,4 +687,128 @@ export function buildNotificationContent(options: NotificationContentOptions): {
 
   return { title, body };
 }
+
+/**
+ * Saat girişini yazarken otomatik HH:MM biçimine getirir.
+ */
+export const formatTimeInput = (text: string): string => {
+  const normalized = text.replace(/\./g, ':');
+  if (normalized.includes(':')) {
+    const [hRaw = '', mRaw = ''] = normalized.split(':');
+    const h = hRaw.replace(/\D/g, '').slice(0, 2);
+    const m = mRaw.replace(/\D/g, '').slice(0, 2);
+    return `${h}:${m}`;
+  }
+  const digits = normalized.replace(/\D/g, '').slice(0, 4);
+  if (digits.length <= 2) return digits;
+  return `${digits.slice(0, 2)}:${digits.slice(2, 4)}`;
+};
+
+/**
+ * Saat metnini doğrular ve 00:00 - 23:59 aralığında sıfır dolgulu "HH:MM" string'e dönüştürür.
+ */
+export const normalizeTimeInput = (text: string, fallback: string = '09:00'): string => {
+  const cleaned = text.trim().replace(/\./g, ':');
+  if (!cleaned) return fallback;
+
+  let h = NaN;
+  let m = NaN;
+
+  if (cleaned.includes(':')) {
+    const [hStr = '', mStr = ''] = cleaned.split(':');
+    if (/^\d+$/.test(hStr)) {
+      h = parseInt(hStr, 10);
+      m = mStr === '' ? 0 : /^\d+$/.test(mStr) ? parseInt(mStr, 10) : NaN;
+    }
+  } else if (/^\d{1,4}$/.test(cleaned)) {
+    if (cleaned.length <= 2) {
+      h = parseInt(cleaned, 10);
+      m = 0;
+    } else {
+      const padded = cleaned.padStart(4, '0');
+      h = parseInt(padded.slice(0, 2), 10);
+      m = parseInt(padded.slice(2, 4), 10);
+    }
+  }
+
+  if (Number.isNaN(h) || Number.isNaN(m)) return fallback;
+  const clampedH = Math.max(0, Math.min(23, h));
+  const clampedM = Math.max(0, Math.min(59, m));
+  return `${String(clampedH).padStart(2, '0')}:${String(clampedM).padStart(2, '0')}`;
+};
+
+export interface ReminderDayOption {
+  days: number;
+  label: string;
+}
+
+export const getReminderDayOptions = (language: Language = 'tr'): ReminderDayOption[] => [
+  { days: 14, label: language === 'en' ? '14 days before' : '14 gün önce' },
+  { days: 7, label: language === 'en' ? '7 days before' : '7 gün önce' },
+  { days: 3, label: language === 'en' ? '3 days before' : '3 gün önce' },
+  { days: 1, label: language === 'en' ? '1 day before' : '1 gün önce' },
+  { days: 0, label: language === 'en' ? 'On the day' : 'Günün kendisi' },
+];
+
+export const toggleReminderDay = (prev: number[], days: number): number[] => {
+  if (prev.includes(days)) {
+    return prev.filter((d) => d !== days);
+  }
+  return [...prev, days].sort((a, b) => b - a);
+};
+
+export const formatContactReminderSummary = (
+  contact: {
+    priority_tier?: PriorityTier | number;
+    custom_notification_days?: string | null;
+    custom_notification_time?: string | null;
+    buy_gift?: number;
+    gift_status?: string;
+  },
+  language: Language = 'tr'
+): string => {
+  const customTime = contact.custom_notification_time
+    ? normalizeTimeInput(contact.custom_notification_time, '09:00')
+    : null;
+
+  if (contact.custom_notification_days) {
+    try {
+      const parsed = JSON.parse(contact.custom_notification_days);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        const sorted = Array.from(
+          new Set(parsed.map((n) => Number(n)).filter((n) => Number.isFinite(n) && n >= 0))
+        ).sort((a, b) => b - a);
+        if (sorted.length > 0) {
+          const dayLabels = sorted.map((d) =>
+            d === 0
+              ? (language === 'en' ? 'On day' : 'Günü')
+              : (language === 'en' ? `${d}d before` : `${d}g önce`)
+          );
+          const prefix = language === 'en' ? 'Custom' : 'Özel';
+          return `${prefix}: ${dayLabels.join(', ')} · ${customTime || '09:00'}`;
+        }
+      }
+    } catch {}
+  }
+
+  const tier = contact.priority_tier === 1 ? 1 : contact.priority_tier === 2 ? 2 : 3;
+  const skipGiftReminders = contact.buy_gift === 0 || contact.gift_status === 'ready';
+  const day0Time = customTime || '09:00';
+  const preTime = customTime || '10:00';
+
+  const daysList: string[] = [];
+  if (!skipGiftReminders) {
+    if (tier === 1) {
+      daysList.push(
+        language === 'en' ? `10d, 3d (${preTime})` : `10g, 3g önce (${preTime})`
+      );
+    } else if (tier === 2) {
+      daysList.push(language === 'en' ? `7d (${preTime})` : `7g önce (${preTime})`);
+    }
+  }
+  daysList.push(language === 'en' ? `On day (${day0Time})` : `Günü (${day0Time})`);
+
+  const defaultPrefix = language === 'en' ? 'Default' : 'Varsayılan';
+  return `${defaultPrefix} (${getTierLabel(tier as PriorityTier, language)}): ${daysList.join(' · ')}`;
+};
 

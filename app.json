@@ -17,6 +17,13 @@
       "expo-font",
       "expo-localization",
       [
+        "expo-notifications",
+        {
+          "color": "#D97706",
+          "defaultChannel": "osif-birthday-alerts"
+        }
+      ],
+      [
         "expo-calendar",
         {
           "calendarPermission": "Doğum günlerini takviminizden içe aktarmak için takvim erişimi gereklidir."
@@ -45,6 +52,20 @@
             }
           ]
         }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "enableMinifyInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true,
+            "enableBundleCompression": true,
+            "buildArchs": [
+              "arm64-v8a"
+            ],
+            "extraProguardRules": "-keep class androidx.work.** { *; }\n-keepclassmembers class * extends androidx.work.Worker { <init>(android.content.Context, androidx.work.WorkerParameters); }\n-keepclassmembers class * extends androidx.work.ListenableWorker { <init>(android.content.Context, androidx.work.WorkerParameters); }\n-keep public class androidx.work.OverwritingInputMerger { <init>(); }\n-keep public class * extends android.content.BroadcastReceiver { public *; }\n-keep public class * extends android.appwidget.AppWidgetProvider { public *; }\n-keep class com.yancelic.osif.alarm.** { *; }"
+          }
+        }
       ]
     ],
     "extra": {
@@ -54,7 +75,6 @@
     },
     "android": {
       "package": "com.yancelic.osif",
-      "versionCode": 2,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#F2ECE1"
@@ -62,7 +82,13 @@
       "permissions": [
         "READ_CALENDAR",
         "WRITE_CALENDAR",
-        "READ_CONTACTS"
+        "READ_CONTACTS",
+        "POST_NOTIFICATIONS",
+        "SCHEDULE_EXACT_ALARM",
+        "USE_EXACT_ALARM",
+        "RECEIVE_BOOT_COMPLETED",
+        "VIBRATE",
+        "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
       ]
     }
   }
