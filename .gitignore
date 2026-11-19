@@ -9,6 +9,8 @@ web-build/
 # Native builds (if generated at repo root)
 /ios/
 /android/
+modules/*/android/build/
+modules/*/android/.gradle/
 
 # Environment variables & secrets
 .env
