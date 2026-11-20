@@ -11,7 +11,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { Feather } from '@expo/vector-icons';
 import { GiftStatus } from '../types/index';
-import { fonts, springs } from './theme';
+import { fonts, palette, springs } from './theme';
 import { haptic } from './haptics';
 import { usePreferences } from '../context/AppContext';
 import { getGiftStatusLabel } from './labels';
@@ -24,10 +24,10 @@ export const GIFT_STATUS_LABEL: Record<GiftStatus, string> = {
   ready: 'Hazır',
 };
 
-const TRACK_W = 58;
-const KNOB = 22;
+const TRACK_W = 60;
+const KNOB = 24;
 const PAD = 3;
-const STEP = (TRACK_W - PAD * 2 - KNOB) / 2; // 3 duraklı mekanik anahtar
+const STEP = (TRACK_W - PAD * 2 - KNOB) / 2; // 3 duraklı yumuşak anahtar
 
 interface Props {
   status: GiftStatus;
@@ -36,12 +36,12 @@ interface Props {
 }
 
 /**
- * Üç duraklı mekanik anahtar: başlanmadı -> araştırılıyor -> hazır.
- * "Hazır" konumunda iz is siyahına dolar, düğme kiremit damga rengine geçer,
- * onay işareti belirir ve success haptic tetiklenir.
+ * Üç duraklı yumuşak anahtar: başlanmadı -> araştırılıyor -> hazır.
+ * Başlanmadı: soft tint, Araştırılıyor: Blush Pop, Hazır: Tropical Mint + Night Bordeaux düğme.
  */
 export const GiftStatusSwitch: React.FC<Props> = React.memo(({ status, onCycle }) => {
-  const { colors, language } = usePreferences();
+  const { colors, themeMode, language } = usePreferences();
+  const isDark = themeMode === 'dark';
 
   const displayStatusLabel = getGiftStatusLabel(status, language);
 
@@ -59,17 +59,20 @@ export const GiftStatusSwitch: React.FC<Props> = React.memo(({ status, onCycle }
     progress.value = withSpring(index, springs.detent);
     if (status === 'ready') {
       stamp.value = withSequence(
-        withTiming(1.18, { duration: 60 }),
+        withTiming(1.14, { duration: 65 }),
         withSpring(1, springs.stamp)
       );
     }
   }, [index, status, progress, stamp]);
 
+  const restingKnobColor = isDark ? palette.frozenWater : colors.surface;
+  const readyLabelColor = isDark ? colors.mint : colors.ink;
+
   const trackStyle = useAnimatedStyle(() => ({
     backgroundColor: interpolateColor(
       progress.value,
       [0, 1, 2],
-      [colors.bone, colors.stone, colors.ink]
+      [colors.surfaceSoft, colors.blush, colors.mint]
     ),
   }), [colors]);
 
@@ -78,9 +81,9 @@ export const GiftStatusSwitch: React.FC<Props> = React.memo(({ status, onCycle }
     backgroundColor: interpolateColor(
       progress.value,
       [0, 1, 2],
-      [colors.canvas, colors.canvas, colors.accent]
+      [restingKnobColor, restingKnobColor, colors.onMint]
     ),
-  }), [colors]);
+  }), [colors, restingKnobColor]);
 
   const checkStyle = useAnimatedStyle(() => ({
     opacity: interpolate(progress.value, [1.4, 2], [0, 1], 'clamp'),
@@ -89,8 +92,12 @@ export const GiftStatusSwitch: React.FC<Props> = React.memo(({ status, onCycle }
 
   const labelStyle = useAnimatedStyle(() => ({
     transform: [{ scale: stamp.value }],
-    color: interpolateColor(progress.value, [0, 1.6, 2], [colors.inkFaint, colors.inkMuted, colors.accent]),
-  }), [colors]);
+    color: interpolateColor(
+      progress.value,
+      [0, 1.3, 2],
+      [colors.inkFaint, colors.accent, readyLabelColor]
+    ),
+  }), [colors, readyLabelColor]);
 
   const handlePress = () => {
     const next = ORDER[(index + 1) % ORDER.length];
@@ -109,9 +116,9 @@ export const GiftStatusSwitch: React.FC<Props> = React.memo(({ status, onCycle }
         accessibilityState={{ checked: status === 'ready' }}
       >
         <Animated.View style={[styles.track, trackStyle]}>
-          <Animated.View style={[styles.knob, knobStyle]}>
+          <Animated.View style={[styles.knob, { shadowColor: colors.shadow }, knobStyle]}>
             <Animated.View style={checkStyle}>
-              <Feather name="check" size={13} color={colors.canvas} />
+              <Feather name="check" size={13} color={colors.mint} />
             </Animated.View>
           </Animated.View>
         </Animated.View>
@@ -136,17 +143,15 @@ const styles = StyleSheet.create({
     borderRadius: KNOB / 2,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOpacity: 0.28,
-    shadowRadius: 1.5,
+    shadowOpacity: 0.16,
+    shadowRadius: 3,
     shadowOffset: { width: 0, height: 1.5 },
     elevation: 2,
   },
   label: {
-    marginTop: 6,
-    fontFamily: fonts.sans,
-    fontSize: 10,
-    letterSpacing: 1.2,
-    textTransform: 'uppercase',
+    marginTop: 5,
+    fontFamily: fonts.sansSemi,
+    fontSize: 11,
+    letterSpacing: 0.1,
   },
 });

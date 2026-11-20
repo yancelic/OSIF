@@ -22,9 +22,9 @@ export const OSIFWidget: React.FC<OSIFWidgetProps> = ({ contacts }) => {
       style={{
         height: 'match_parent',
         width: 'match_parent',
-        backgroundColor: '#F2ECE1',
-        borderRadius: 16,
-        padding: 14,
+        backgroundColor: '#F4FDFB',
+        borderRadius: 24,
+        padding: 16,
         flexDirection: 'column',
         justifyContent: 'space-between',
       }}
@@ -37,22 +37,33 @@ export const OSIFWidget: React.FC<OSIFWidgetProps> = ({ contacts }) => {
           flexDirection: 'row',
           justifyContent: 'space-between',
           alignItems: 'center',
-          marginBottom: 6,
+          marginBottom: 8,
         }}
       >
-        <TextWidget
-          text="OSIF"
+        <FlexWidget
           style={{
-            fontSize: 13,
-            fontWeight: 'bold',
-            color: '#9E3A20',
+            backgroundColor: '#830A48',
+            borderRadius: 10,
+            paddingHorizontal: 8,
+            paddingVertical: 3,
+            alignItems: 'center',
+            justifyContent: 'center',
           }}
-        />
+        >
+          <TextWidget
+            text="OSIF"
+            style={{
+              fontSize: 12,
+              fontWeight: 'bold',
+              color: '#FFFFFF',
+            }}
+          />
+        </FlexWidget>
         <TextWidget
           text="Hızlı Bakış"
           style={{
             fontSize: 11,
-            color: '#78716C',
+            color: '#7C4B60',
           }}
         />
       </FlexWidget>
@@ -71,7 +82,7 @@ export const OSIFWidget: React.FC<OSIFWidgetProps> = ({ contacts }) => {
             text="Yaklaşan özel gün yok"
             style={{
               fontSize: 12,
-              color: '#78716C',
+              color: '#7C4B60',
             }}
           />
         </FlexWidget>
@@ -90,12 +101,17 @@ export const OSIFWidget: React.FC<OSIFWidgetProps> = ({ contacts }) => {
             const statusText = showGift
               ? c.giftStatus === 'ready'
                 ? 'Hediye: Hazır'
-                : c.giftStatus === 'bought'
-                ? 'Hediye: Alındı'
-                : c.giftStatus === 'thinking'
-                ? 'Hediye: Düşünülüyor'
-                : 'Hediye: Düşünülüyor'
+                : c.giftStatus === 'searching'
+                  ? 'Hediye: Araştırılıyor'
+                  : 'Hediye: Başlanmadı'
               : (c.age ? `${c.age}. yaş` : 'Doğum günü');
+
+            const pillBg =
+              c.days === 0
+                ? '#52FFB8'
+                : c.days <= 7
+                  ? '#FAB2EA'
+                  : '#D0FEF5';
 
             return (
               <FlexWidget
@@ -119,24 +135,24 @@ export const OSIFWidget: React.FC<OSIFWidgetProps> = ({ contacts }) => {
                     style={{
                       fontSize: 13,
                       fontWeight: 'bold',
-                      color: '#1E1B17',
+                      color: '#4A051C',
                     }}
                   />
                   <TextWidget
                     text={statusText}
                     style={{
                       fontSize: 10,
-                      color: '#78716C',
+                      color: '#7C4B60',
                     }}
                   />
                 </FlexWidget>
 
                 <FlexWidget
                   style={{
-                    backgroundColor: c.days === 0 ? '#9E3A20' : '#E7DFD3',
-                    borderRadius: 6,
-                    paddingHorizontal: 8,
-                    paddingVertical: 3,
+                    backgroundColor: pillBg,
+                    borderRadius: 12,
+                    paddingHorizontal: 10,
+                    paddingVertical: 4,
                     alignItems: 'center',
                     justifyContent: 'center',
                   }}
@@ -146,7 +162,7 @@ export const OSIFWidget: React.FC<OSIFWidgetProps> = ({ contacts }) => {
                     style={{
                       fontSize: 11,
                       fontWeight: 'bold',
-                      color: c.days === 0 ? '#FFFFFF' : '#1E1B17',
+                      color: '#4A051C',
                     }}
                   />
                 </FlexWidget>

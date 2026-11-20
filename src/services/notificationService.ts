@@ -59,7 +59,7 @@ class NotificationService {
           name: 'Doğum Günü Hatırlatmaları',
           importance: Notifications.AndroidImportance.HIGH,
           vibrationPattern: [0, 250, 250, 250],
-          lightColor: '#D97706',
+          lightColor: '#FAB2EA',
           enableVibrate: true,
         });
       }

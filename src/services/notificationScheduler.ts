@@ -468,7 +468,7 @@ export async function requestNotificationPermissions(): Promise<boolean> {
         description: 'Yakınlarınızın doğum günleri ve hediye hazırlık alarmları',
         importance: Notifications.AndroidImportance.HIGH,
         vibrationPattern: [0, 250, 250, 250],
-        lightColor: '#D97706',
+        lightColor: '#FAB2EA',
         enableVibrate: true,
         showBadge: true,
       });

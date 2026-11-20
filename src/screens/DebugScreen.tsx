@@ -8,9 +8,17 @@ import {
   usePreferences,
 } from '../context/AppContext';
 import { PressableScale } from '../ui/PressableScale';
+import { SoftAura } from '../ui/SoftAura';
 import { haptic } from '../ui/haptics';
 import { formatDateInput, formatShortDateTime } from '../ui/labels';
-import { fonts, hairlineWidth, space, type } from '../ui/theme';
+import {
+  ThemeColors,
+  fonts,
+  getCardShadow,
+  radii,
+  space,
+  type,
+} from '../ui/theme';
 import {
   openBatteryOptimizationSettingsAsync,
   openExactAlarmSettingsAsync,
@@ -43,7 +51,9 @@ export const DebugScreen: React.FC = React.memo(() => {
     clearAllNotifications,
     lastTriggeredAlert,
   } = useNotifications();
-  const { colors, language } = usePreferences();
+  const { colors, themeMode, language } = usePreferences();
+  const isDark = themeMode === 'dark';
+  const cardShadow = useMemo(() => getCardShadow(colors, themeMode), [colors, themeMode]);
 
   const [dateInput, setDateInput] = useState(currentSystemDate);
   const [showPayloads, setShowPayloads] = useState(false);
@@ -63,17 +73,27 @@ export const DebugScreen: React.FC = React.memo(() => {
 
   return (
     <SafeAreaView style={[styles.screen, { backgroundColor: colors.canvas }]} edges={['top', 'left', 'right']}>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
-          {language === 'en' ? 'Developer' : 'Geliştirici'}
-        </Text>
+      <SoftAura />
+      <ScrollView
+        contentContainerStyle={[styles.content, { paddingBottom: 112 }]}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={[styles.eyebrowPill, { backgroundColor: colors.surfaceBlush }]}>
+          <Text style={[styles.eyebrowPillText, { color: colors.accent }]}>
+            {language === 'en' ? 'Developer' : 'Geliştirici'}
+          </Text>
+        </View>
         <Text style={[type.display, { marginTop: space.sm, color: colors.ink }]}>
           {language === 'en' ? 'Test\nCenter' : 'Test\nmerkezi'}
         </Text>
         {dbError ? <Text style={[type.meta, { color: colors.accent, marginTop: space.sm }]}>{dbError}</Text> : null}
 
         {/* 1. Zaman yolculuğu */}
-        <Section title={language === 'en' ? 'Time Travel' : 'Zaman yolculuğu'} colors={colors}>
+        <Section
+          title={language === 'en' ? 'Time Travel' : 'Zaman yolculuğu'}
+          colors={colors}
+          cardShadow={cardShadow}
+        >
           <Text style={[styles.value, { color: colors.ink }]}>{currentSystemDate}</Text>
           <Text style={[type.meta, { color: colors.inkMuted }]}>
             {isMockActive
@@ -91,7 +111,14 @@ export const DebugScreen: React.FC = React.memo(() => {
             selectionColor={colors.accent}
             keyboardType="numeric"
             maxLength={10}
-            style={[styles.input, { color: colors.ink, borderBottomColor: colors.ink }]}
+            style={[
+              styles.input,
+              {
+                backgroundColor: colors.surfaceSoft,
+                color: colors.ink,
+                borderColor: colors.borderSoft,
+              },
+            ]}
           />
           <Action label={language === 'en' ? 'Apply date' : 'Bu tarihi uygula'} onPress={applyDate} colors={colors} />
           <Action
@@ -109,6 +136,7 @@ export const DebugScreen: React.FC = React.memo(() => {
           </View>
           <Action
             label={language === 'en' ? 'Return to real today' : 'Gerçek bugüne dön'}
+            isLast
             onPress={() => {
               resetMockDate();
             }}
@@ -117,9 +145,13 @@ export const DebugScreen: React.FC = React.memo(() => {
         </Section>
 
         {/* 2. Bildirim testi & Teşhis */}
-        <Section title={language === 'en' ? 'Notification Test & Diagnostics' : 'Bildirim testi ve teşhis'} colors={colors}>
-          <View style={[styles.diagBox, { backgroundColor: colors.bone, borderColor: colors.hairline }]}>
-            <Text style={[type.meta, { color: colors.ink, fontSize: 12, fontWeight: '600' }]}>
+        <Section
+          title={language === 'en' ? 'Notification Test & Diagnostics' : 'Bildirim testi ve teşhis'}
+          colors={colors}
+          cardShadow={cardShadow}
+        >
+          <View style={[styles.diagBox, { backgroundColor: colors.surfaceSoft }]}>
+            <Text style={[type.meta, { color: colors.ink, fontSize: 12, fontFamily: fonts.sansSemi }]}>
               Engine: {notificationDiagnostics.engineName}
               {notificationDiagnostics.native
                 ? ` · ${notificationDiagnostics.native.manufacturer} ${notificationDiagnostics.native.model} (API ${notificationDiagnostics.native.sdkInt})`
@@ -190,6 +222,7 @@ export const DebugScreen: React.FC = React.memo(() => {
           />
           <Action
             label={language === 'en' ? 'Schedule all in 2s' : 'Tümünü 2 saniye sonraya kur'}
+            isLast
             onPress={() => triggerTestNotifications(2)}
             colors={colors}
           />
@@ -199,7 +232,11 @@ export const DebugScreen: React.FC = React.memo(() => {
         </Section>
 
         {/* 3. Veritabanı */}
-        <Section title={language === 'en' ? 'Database (SQLite)' : 'Veritabanı (SQLite)'} colors={colors}>
+        <Section
+          title={language === 'en' ? 'Database (SQLite)' : 'Veritabanı (SQLite)'}
+          colors={colors}
+          cardShadow={cardShadow}
+        >
           <Text style={[styles.value, { color: colors.ink }]}>{contacts.length}</Text>
           <Text style={[type.meta, { color: colors.inkMuted }]}>
             {language === 'en' ? 'contacts registered' : 'kayıtlı kişi'}
@@ -212,13 +249,18 @@ export const DebugScreen: React.FC = React.memo(() => {
           <Action
             label={language === 'en' ? 'Delete all data' : 'Tüm verileri sil'}
             danger
+            isLast
             onPress={() => resetDatabase()}
             colors={colors}
           />
         </Section>
 
         {/* 4. Kuyruk */}
-        <Section title={language === 'en' ? 'Notification Queue' : 'Bildirim kuyruğu'} colors={colors}>
+        <Section
+          title={language === 'en' ? 'Notification Queue' : 'Bildirim kuyruğu'}
+          colors={colors}
+          cardShadow={cardShadow}
+        >
           <Text style={[styles.value, { color: colors.ink }]}>{pendingNotifications.length}</Text>
           <Text style={[type.meta, { color: colors.inkMuted }]}>
             {language === 'en' ? 'in queue' : 'kuyrukta'}
@@ -231,6 +273,7 @@ export const DebugScreen: React.FC = React.memo(() => {
           <Action
             label={language === 'en' ? 'Cancel all pending' : 'Bekleyenlerin hepsini iptal et'}
             danger
+            isLast={pendingNotifications.length === 0}
             onPress={() => clearAllNotifications()}
             colors={colors}
           />
@@ -242,6 +285,7 @@ export const DebugScreen: React.FC = React.memo(() => {
                   ? (language === 'en' ? 'Hide technical JSON' : 'Teknik JSON verilerini gizle')
                   : (language === 'en' ? 'Show technical JSON' : 'Teknik JSON verilerini göster')
               }
+              isLast
               onPress={() => setShowPayloads(!showPayloads)}
               colors={colors}
             />
@@ -253,21 +297,39 @@ export const DebugScreen: React.FC = React.memo(() => {
             </Text>
           ) : (
             <>
-              {visibleNotifications.map((item) => {
+              {visibleNotifications.map((item, idx) => {
                 const isPending = item.status === 'pending';
                 const timeDisplay = formatShortDateTime(item.scheduledTime, language, true);
 
                 return (
-                  <View key={item.id} style={[styles.notif, { borderBottomColor: colors.hairline }]}>
+                  <View
+                    key={item.id}
+                    style={[
+                      styles.notif,
+                      idx < visibleNotifications.length - 1 && {
+                        borderBottomWidth: 1,
+                        borderBottomColor: colors.hairline,
+                      },
+                    ]}
+                  >
                     <Text style={[styles.notifTitle, { color: colors.ink }]}>{item.title}</Text>
                     <View style={styles.notifBadgeRow}>
                       <View
                         style={[
                           styles.badge,
-                          { backgroundColor: isPending ? colors.bone : '#E0E7FF' },
+                          { backgroundColor: isPending ? colors.surfaceSoft : colors.surfaceMint },
                         ]}
                       >
-                        <Text style={[type.meta, { fontSize: 11, color: colors.ink }]}>
+                        <Text
+                          style={[
+                            styles.badgeText,
+                            {
+                              color: isPending
+                                ? colors.ink
+                                : (isDark ? colors.mint : colors.ink),
+                            },
+                          ]}
+                        >
                           {isPending
                             ? (language === 'en' ? 'Pending' : 'Bekliyor')
                             : (language === 'en' ? 'Triggered' : 'Tetiklendi')}
@@ -289,7 +351,11 @@ export const DebugScreen: React.FC = React.memo(() => {
                         }}
                         unstable_pressDelay={50}
                         hitSlop={8}
-                        style={({ pressed }) => [styles.cancelBtn, pressed && { opacity: 0.65 }]}
+                        style={({ pressed }) => [
+                          styles.cancelBtn,
+                          { backgroundColor: colors.surfaceBlush },
+                          pressed && { opacity: 0.65 },
+                        ]}
                       >
                         <Feather name="trash-2" size={12} color={colors.accent} />
                         <Text style={[styles.cancelBtnText, { color: colors.accent }]}>
@@ -310,7 +376,7 @@ export const DebugScreen: React.FC = React.memo(() => {
                   unstable_pressDelay={50}
                   style={({ pressed }) => [
                     styles.expandBtn,
-                    { borderColor: colors.hairline, backgroundColor: colors.bone },
+                    { backgroundColor: colors.surfaceSoft },
                     pressed && { opacity: 0.65 },
                   ]}
                 >
@@ -326,25 +392,36 @@ export const DebugScreen: React.FC = React.memo(() => {
             </>
           )}
         </Section>
-        <View style={{ height: 40 }} />
       </ScrollView>
     </SafeAreaView>
   );
 });
 
-const Section: React.FC<{ title: string; children: React.ReactNode; colors: any }> = ({ title, children, colors }) => (
-  <View style={[styles.section, { borderTopColor: colors.hairline }]}>
-    <Text style={[type.eyebrow, { color: colors.inkMuted }]}>{title}</Text>
+const Section: React.FC<{
+  title: string;
+  children: React.ReactNode;
+  colors: ThemeColors;
+  cardShadow: ReturnType<typeof getCardShadow>;
+}> = ({ title, children, colors, cardShadow }) => (
+  <View
+    style={[
+      styles.sectionCard,
+      { backgroundColor: colors.surface, borderColor: colors.hairline },
+      cardShadow,
+    ]}
+  >
+    <Text style={[type.eyebrow, { color: colors.ink }]}>{title}</Text>
     <View style={{ marginTop: space.sm }}>{children}</View>
   </View>
 );
 
-const Action: React.FC<{ label: string; onPress: () => void; danger?: boolean; colors: any }> = ({
-  label,
-  onPress,
-  danger,
-  colors,
-}) => (
+const Action: React.FC<{
+  label: string;
+  onPress: () => void;
+  danger?: boolean;
+  isLast?: boolean;
+  colors: ThemeColors;
+}> = ({ label, onPress, danger, isLast, colors }) => (
   <Pressable
     onPress={() => {
       haptic('light');
@@ -354,7 +431,7 @@ const Action: React.FC<{ label: string; onPress: () => void; danger?: boolean; c
     hitSlop={8}
     style={({ pressed }) => [
       styles.action,
-      { borderBottomColor: colors.hairline },
+      !isLast && { borderBottomWidth: 1, borderBottomColor: colors.hairline },
       pressed && { opacity: 0.65 },
     ]}
   >
@@ -363,63 +440,91 @@ const Action: React.FC<{ label: string; onPress: () => void; danger?: boolean; c
   </Pressable>
 );
 
-const Inline: React.FC<{ label: string; onPress: () => void; colors: any }> = ({ label, onPress, colors }) => (
+const Inline: React.FC<{ label: string; onPress: () => void; colors: ThemeColors }> = ({
+  label,
+  onPress,
+  colors,
+}) => (
   <PressableScale
     inScrollView
     onPress={onPress}
     hitSlop={8}
     hapticProfile="light"
-    style={[styles.inline, { backgroundColor: colors.bone }]}
+    style={[styles.inline, { backgroundColor: colors.surfaceBlush }]}
   >
-    <Text style={[styles.inlineText, { color: colors.ink }]}>{label}</Text>
+    <Text style={[styles.inlineText, { color: colors.accent }]}>{label}</Text>
   </PressableScale>
 );
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  content: { paddingHorizontal: space.lg, paddingTop: space.xl },
-  section: { marginTop: space.xl, paddingTop: space.lg, borderTopWidth: hairlineWidth },
-  value: { fontFamily: fonts.serif, fontSize: 32, lineHeight: 36, marginTop: space.xs },
+  content: { paddingHorizontal: space.lg, paddingTop: space.md },
+  eyebrowPill: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: radii.pill,
+  },
+  eyebrowPillText: {
+    fontFamily: fonts.sansSemi,
+    fontSize: 12,
+  },
+  sectionCard: {
+    marginTop: space.md + 2,
+    padding: 18,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+  },
+  value: { fontFamily: fonts.displayBold, fontSize: 30, lineHeight: 34, marginTop: space.xs },
   input: {
-    fontFamily: fonts.serif,
-    fontSize: 20,
-    lineHeight: 28,
-    paddingVertical: space.sm,
-    borderBottomWidth: 1,
+    fontFamily: fonts.display,
+    fontSize: 18,
+    lineHeight: 24,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderRadius: radii.md,
+    borderWidth: 1,
     marginTop: space.md,
   },
   action: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 14,
-    borderBottomWidth: hairlineWidth,
+    paddingVertical: 13,
   },
-  actionLabel: { fontFamily: fonts.sans, fontSize: 14, flex: 1, paddingRight: space.sm },
+  actionLabel: { fontFamily: fonts.sansMedium, fontSize: 14, flex: 1, paddingRight: space.sm },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginVertical: space.sm },
-  inline: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 4 },
-  inlineText: { fontFamily: fonts.sans, fontSize: 12, letterSpacing: 0.3 },
-  notif: { paddingVertical: space.md, borderBottomWidth: hairlineWidth },
-  notifTitle: { fontFamily: fonts.serif, fontSize: 16, fontWeight: '600' },
+  inline: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: radii.pill },
+  inlineText: { fontFamily: fonts.sansSemi, fontSize: 12 },
+  notif: { paddingVertical: space.md },
+  notifTitle: { fontFamily: fonts.display, fontSize: 16 },
   notifBadgeRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: 4 },
-  badge: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 3 },
+  badge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: radii.pill },
+  badgeText: { fontFamily: fonts.sansSemi, fontSize: 11 },
   payloadText: { fontFamily: fonts.mono, fontSize: 11, marginTop: space.xs },
-  cancelBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 6, alignSelf: 'flex-start' },
-  cancelBtnText: { fontFamily: fonts.sans, fontSize: 11, fontWeight: '600' },
+  cancelBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: 8,
+    alignSelf: 'flex-start',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radii.pill,
+  },
+  cancelBtnText: { fontFamily: fonts.sansSemi, fontSize: 11 },
   expandBtn: {
     marginTop: space.md,
     paddingVertical: 12,
     paddingHorizontal: space.md,
-    borderRadius: 6,
-    borderWidth: hairlineWidth,
+    borderRadius: radii.pill,
     alignItems: 'center',
   },
-  expandBtnText: { fontFamily: fonts.sans, fontSize: 13, fontWeight: '600' },
+  expandBtnText: { fontFamily: fonts.sansSemi, fontSize: 13 },
   empty: { ...type.meta, marginTop: space.sm },
   diagBox: {
-    padding: space.sm,
-    borderRadius: 6,
-    borderWidth: hairlineWidth,
+    padding: space.sm + 4,
+    borderRadius: radii.md,
     marginBottom: space.sm,
   },
 });

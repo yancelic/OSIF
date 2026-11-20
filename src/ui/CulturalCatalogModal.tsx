@@ -2,7 +2,6 @@ import React, { useMemo, useState } from 'react';
 import {
   Alert,
   Modal,
-  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -19,8 +18,16 @@ import {
   getTemplateEventDate,
 } from '../utils/culturalDates';
 import { PressableScale } from './PressableScale';
+import { SoftAura } from './SoftAura';
 import { haptic } from './haptics';
-import { fonts, hairlineWidth, space, type } from './theme';
+import {
+  fonts,
+  getCardShadow,
+  palette,
+  radii,
+  space,
+  type,
+} from './theme';
 import { getTierOptions } from './labels';
 import { MONTHS_EN, MONTHS_TR } from './ContactRow';
 
@@ -65,7 +72,9 @@ interface Props {
 
 export const CulturalCatalogModal: React.FC<Props> = ({ visible, onClose, onAdded }) => {
   const { addContact } = useContacts();
-  const { colors, language } = usePreferences();
+  const { colors, themeMode, language } = usePreferences();
+  const isDark = themeMode === 'dark';
+  const cardShadow = useMemo(() => getCardShadow(colors, themeMode), [colors, themeMode]);
 
   const [selectedTemplate, setSelectedTemplate] = useState<CulturalEventTemplate | null>(null);
   const [recipientName, setRecipientName] = useState('');
@@ -149,27 +158,40 @@ export const CulturalCatalogModal: React.FC<Props> = ({ visible, onClose, onAdde
     }
   };
 
+  const activePillBg = isDark ? colors.blush : colors.ink;
+  const activePillFg = isDark ? colors.onBlush : palette.frozenWater;
+  const primaryBtnBg = isDark ? colors.mint : colors.accent;
+  const primaryBtnFg = isDark ? colors.onMint : colors.onAccent;
+
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={[styles.screen, { backgroundColor: colors.canvas }]}>
+        <SoftAura variant="modal" />
         <View style={styles.header}>
-          <View>
-            <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
-              {language === 'en' ? 'Catalog' : 'Katalog'}
-            </Text>
-            <Text style={[type.display, { marginTop: 4, color: colors.ink, fontSize: 26 }]}>
+          <View style={{ flex: 1 }}>
+            <View style={[styles.eyebrowPill, { backgroundColor: colors.surfaceBlush }]}>
+              <Text style={[styles.eyebrowPillText, { color: colors.accent }]}>
+                {language === 'en' ? 'Catalog' : 'Katalog'}
+              </Text>
+            </View>
+            <Text style={[type.display, { marginTop: 8, color: colors.ink, fontSize: 28, lineHeight: 33 }]}>
               {language === 'en' ? 'Cultural Events' : 'Özel Günler'}
             </Text>
           </View>
-          <PressableScale onPress={onClose} hitSlop={12} accessibilityLabel={language === 'en' ? 'Close' : 'Kapat'}>
-            <Feather name="x" size={22} color={colors.ink} />
+          <PressableScale
+            onPress={onClose}
+            hitSlop={10}
+            style={[styles.closeCircleBtn, { backgroundColor: colors.surfaceSoft }]}
+            accessibilityLabel={language === 'en' ? 'Close' : 'Kapat'}
+          >
+            <Feather name="x" size={18} color={colors.ink} />
           </PressableScale>
         </View>
 
         {!selectedTemplate ? (
           /* 1. Şablon Listesi */
           <ScrollView contentContainerStyle={styles.catalogList} showsVerticalScrollIndicator={false}>
-            <Text style={[type.meta, { color: colors.inkMuted, marginBottom: space.sm }]}>
+            <Text style={[type.meta, { color: colors.inkMuted, marginBottom: space.xs }]}>
               {language === 'en'
                 ? 'Select a special day to track gifts and reminders:'
                 : 'Hediye ve bildirim takibi yapmak istediğiniz özel günü seçin:'}
@@ -180,29 +202,49 @@ export const CulturalCatalogModal: React.FC<Props> = ({ visible, onClose, onAdde
               const eventDate = getTemplateEventDate(tmpl);
               const monthName = monthNames[eventDate.month - 1];
               const dateDisplay = `${eventDate.day} ${monthName} ${eventDate.year}`;
+              const iconBg =
+                tmpl.category === 'romantic'
+                  ? colors.surfaceBlush
+                  : tmpl.category === 'family'
+                    ? colors.surfaceMint
+                    : colors.surfaceSoft;
 
               return (
                 <PressableScale
                   key={tmpl.key}
+                  inScrollView
                   onPress={() => handleSelectTemplate(tmpl)}
-                  style={[styles.templateCard, { backgroundColor: colors.bone, borderColor: colors.hairline }]}
+                  style={[
+                    styles.templateCard,
+                    { backgroundColor: colors.surface, borderColor: colors.hairline },
+                    cardShadow,
+                  ]}
                 >
+                  <View style={[styles.templateIconCircle, { backgroundColor: iconBg }]}>
+                    <Feather
+                      name={tmpl.category === 'romantic' ? 'heart' : 'calendar'}
+                      size={18}
+                      color={tmpl.category === 'romantic' ? colors.accent : colors.ink}
+                    />
+                  </View>
                   <View style={{ flex: 1 }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <Text style={[styles.templateTitle, { color: colors.ink }]}>{info.title}</Text>
                       {tmpl.isDynamic && (
-                        <View style={[styles.dynamicBadge, { borderColor: colors.accent }]}>
-                          <Text style={[styles.dynamicBadgeText, { color: colors.accent }]}>
+                        <View style={[styles.dynamicBadge, { backgroundColor: colors.surfaceMint }]}>
+                          <Text style={[styles.dynamicBadgeText, { color: isDark ? colors.mint : colors.ink }]}>
                             {language === 'en' ? 'Dynamic Date' : 'Dinamik Tarih'}
                           </Text>
                         </View>
                       )}
                     </View>
-                    <Text style={[type.meta, { fontSize: 12, color: colors.inkMuted, marginTop: 4 }]}>
-                      {info.desc}  ·  <Text style={{ color: colors.ink, fontWeight: '600' }}>{dateDisplay}</Text>
+                    <Text style={[type.meta, { fontSize: 12, color: colors.inkMuted, marginTop: 3 }]}>
+                      {info.desc}  ·  <Text style={{ color: colors.ink, fontFamily: fonts.sansSemi }}>{dateDisplay}</Text>
                     </Text>
                   </View>
-                  <Feather name="chevron-right" size={18} color={colors.inkFaint} />
+                  <View style={[styles.chevronCircle, { backgroundColor: colors.surfaceSoft }]}>
+                    <Feather name="chevron-right" size={16} color={colors.inkMuted} />
+                  </View>
                 </PressableScale>
               );
             })}
@@ -214,11 +256,12 @@ export const CulturalCatalogModal: React.FC<Props> = ({ visible, onClose, onAdde
             return (
               <ScrollView contentContainerStyle={styles.formContent} showsVerticalScrollIndicator={false}>
                 <PressableScale
+                  inScrollView
                   onPress={() => setSelectedTemplate(null)}
-                  style={styles.backBtn}
+                  style={[styles.backBtn, { backgroundColor: colors.surfaceSoft }]}
                   hitSlop={8}
                 >
-                  <Feather name="arrow-left" size={16} color={colors.ink} />
+                  <Feather name="arrow-left" size={15} color={colors.ink} />
                   <Text style={[styles.backBtnText, { color: colors.ink }]}>
                     {language === 'en' ? 'All Events' : 'Tüm Özel Günler'}
                   </Text>
@@ -226,7 +269,7 @@ export const CulturalCatalogModal: React.FC<Props> = ({ visible, onClose, onAdde
 
                 <View style={{ marginTop: space.md }}>
                   <Text style={[type.eyebrow, { color: colors.accent }]}>{info.desc}</Text>
-                  <Text style={[type.display, { color: colors.ink, fontSize: 24, marginTop: 4 }]}>
+                  <Text style={[type.display, { color: colors.ink, fontSize: 28, lineHeight: 34, marginTop: 4 }]}>
                     {info.title}
                   </Text>
                 </View>
@@ -236,9 +279,9 @@ export const CulturalCatalogModal: React.FC<Props> = ({ visible, onClose, onAdde
                   const dt = getTemplateEventDate(selectedTemplate);
                   const mName = monthNames[dt.month - 1];
                   return (
-                    <View style={[styles.dateBadgeBox, { backgroundColor: colors.bone, borderColor: colors.hairline }]}>
-                      <Feather name="calendar" size={16} color={colors.accent} />
-                      <Text style={[styles.dateBadgeText, { color: colors.ink }]}>
+                    <View style={[styles.dateBadgeBox, { backgroundColor: colors.surfaceMint }]}>
+                      <Feather name="calendar" size={15} color={isDark ? colors.mint : colors.ink} />
+                      <Text style={[styles.dateBadgeText, { color: isDark ? colors.mint : colors.ink }]}>
                         {dt.day} {mName} {dt.year} {dt.isNextYear ? `(${language === 'en' ? 'Next Year' : 'Gelecek Yıl'})` : ''}
                       </Text>
                     </View>
@@ -247,7 +290,7 @@ export const CulturalCatalogModal: React.FC<Props> = ({ visible, onClose, onAdde
 
                 {/* Kimin İçin? */}
                 <View style={{ marginTop: space.lg }}>
-                  <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
+                  <Text style={[type.eyebrow, { color: colors.inkMuted, marginBottom: space.xs + 2 }]}>
                     {language === 'en' ? 'For whom? (e.g. Mom, Dad, Darling)' : 'Kimin için? (örn. Annem, Babam, Sevgilim)'}
                   </Text>
                   <TextInput
@@ -256,42 +299,69 @@ export const CulturalCatalogModal: React.FC<Props> = ({ visible, onClose, onAdde
                     placeholder={info.placeholder}
                     placeholderTextColor={colors.inkFaint}
                     selectionColor={colors.accent}
-                    style={[styles.input, { color: colors.ink, borderBottomColor: colors.ink }]}
+                    style={[
+                      styles.filledInput,
+                      {
+                        backgroundColor: colors.surface,
+                        color: colors.ink,
+                        borderColor: colors.borderSoft,
+                      },
+                    ]}
                   />
                 </View>
 
                 {/* Öncelik Kademesi */}
-                <Text style={[type.eyebrow, { marginTop: space.lg, color: colors.inkMuted }]}>
+                <Text style={[type.eyebrow, { marginTop: space.lg, marginBottom: space.sm, color: colors.inkMuted }]}>
                   {language === 'en' ? 'Relationship Tier' : 'Yakınlık'}
                 </Text>
-                <View style={styles.tierRow}>
-                  {tierOptions.map((item) => (
-                    <PressableScale
-                      key={item.value}
-                      onPress={() => setSelectedTier(item.value)}
-                      style={styles.tierItem}
-                    >
-                      <Text
+                <View style={styles.pillRow}>
+                  {tierOptions.map((item) => {
+                    const selected = selectedTier === item.value;
+                    return (
+                      <PressableScale
+                        key={item.value}
+                        inScrollView
+                        hapticProfile="selection"
+                        scaleTo={0.95}
+                        onPress={() => setSelectedTier(item.value)}
                         style={[
-                          styles.tierText,
-                          { color: colors.inkFaint },
-                          selectedTier === item.value && { color: colors.ink, fontFamily: fonts.serif },
+                          styles.selectorPill,
+                          {
+                            backgroundColor: selected ? activePillBg : colors.surface,
+                            borderColor: selected ? activePillBg : colors.hairline,
+                          },
                         ]}
                       >
-                        {item.label}
-                      </Text>
-                      <View style={[styles.tierLine, selectedTier === item.value && { backgroundColor: colors.accent }]} />
-                    </PressableScale>
-                  ))}
+                        <Text
+                          style={[
+                            styles.selectorPillText,
+                            {
+                              color: selected ? activePillFg : colors.inkMuted,
+                              fontFamily: selected ? fonts.sansSemi : fonts.sansMedium,
+                            },
+                          ]}
+                        >
+                          {item.label}
+                        </Text>
+                      </PressableScale>
+                    );
+                  })}
                 </View>
 
                 {/* Hediye Takibi Aç/Kapa */}
                 <PressableScale
+                  inScrollView
                   onPress={() => {
                     haptic('selection');
                     setBuyGift(!buyGift);
                   }}
-                  style={[styles.giftToggleBox, { backgroundColor: colors.bone }]}
+                  style={[
+                    styles.giftToggleBox,
+                    {
+                      backgroundColor: buyGift ? colors.surfaceMint : colors.surface,
+                      borderColor: buyGift ? colors.mint : colors.hairline,
+                    },
+                  ]}
                 >
                   <View style={{ flex: 1, paddingRight: space.md }}>
                     <Text style={[styles.giftToggleTitle, { color: colors.ink }]}>
@@ -303,17 +373,22 @@ export const CulturalCatalogModal: React.FC<Props> = ({ visible, onClose, onAdde
                         : (language === 'en' ? 'Only date reminder.' : 'Yalnızca gün hatırlatması.')}
                     </Text>
                   </View>
-                  <Feather
-                    name={buyGift ? 'check-square' : 'square'}
-                    size={22}
-                    color={buyGift ? colors.accent : colors.inkMuted}
-                  />
+                  <View
+                    style={[
+                      styles.checkCircle,
+                      {
+                        backgroundColor: buyGift ? colors.mint : colors.surfaceSoft,
+                      },
+                    ]}
+                  >
+                    {buyGift && <Feather name="check" size={14} color={colors.onMint} />}
+                  </View>
                 </PressableScale>
 
                 {/* Hedef Bütçe (Opsiyonel) */}
                 {buyGift && (
                   <View style={{ marginTop: space.lg }}>
-                    <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
+                    <Text style={[type.eyebrow, { color: colors.inkMuted, marginBottom: space.xs + 2 }]}>
                       {language === 'en' ? 'Target Budget (Optional)' : 'Hedef Bütçe (TL - İsteğe Bağlı)'}
                     </Text>
                     <TextInput
@@ -323,27 +398,36 @@ export const CulturalCatalogModal: React.FC<Props> = ({ visible, onClose, onAdde
                       placeholderTextColor={colors.inkFaint}
                       keyboardType="numeric"
                       selectionColor={colors.accent}
-                      style={[styles.input, { color: colors.ink, borderBottomColor: colors.ink }]}
+                      style={[
+                        styles.filledInput,
+                        {
+                          backgroundColor: colors.surface,
+                          color: colors.ink,
+                          borderColor: colors.borderSoft,
+                        },
+                      ]}
                     />
                   </View>
                 )}
 
                 {/* Ekle Butonu */}
                 <PressableScale
+                  inScrollView
                   onPress={handleSave}
                   disabled={isSubmitting}
                   style={[
                     styles.saveBtn,
-                    { backgroundColor: colors.ink, marginTop: space.xl },
+                    { backgroundColor: primaryBtnBg, marginTop: space.xl },
+                    cardShadow,
                     isSubmitting && { opacity: 0.6 },
                   ]}
                 >
-                  <Text style={[styles.saveBtnText, { color: colors.canvas }]}>
+                  <Text style={[styles.saveBtnText, { color: primaryBtnFg }]}>
                     {isSubmitting
                       ? (language === 'en' ? 'Adding…' : 'Ekleniyor…')
                       : language === 'en'
-                      ? 'Add to My Special Days'
-                      : 'Özel Günlerime Ekle'}
+                        ? 'Add to My Special Days'
+                        : 'Özel Günlerime Ekle'}
                   </Text>
                 </PressableScale>
               </ScrollView>
@@ -365,34 +449,63 @@ const styles = StyleSheet.create({
     paddingTop: space.md,
     paddingBottom: space.sm,
   },
+  eyebrowPill: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 11,
+    paddingVertical: 4,
+    borderRadius: radii.pill,
+  },
+  eyebrowPillText: {
+    fontFamily: fonts.sansSemi,
+    fontSize: 12,
+  },
+  closeCircleBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   catalogList: {
     paddingHorizontal: space.lg,
     paddingVertical: space.md,
-    gap: space.md,
+    gap: 12,
     paddingBottom: space.xxl,
   },
   templateCard: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 12,
     padding: space.md,
-    borderRadius: 8,
-    borderWidth: hairlineWidth,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+  },
+  templateIconCircle: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   templateTitle: {
-    fontFamily: fonts.serif,
+    fontFamily: fonts.display,
     fontSize: 16,
-    fontWeight: '600',
   },
   dynamicBadge: {
-    borderWidth: 1,
-    borderRadius: 4,
-    paddingHorizontal: 6,
-    paddingVertical: 1,
+    borderRadius: radii.pill,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
   },
   dynamicBadgeText: {
-    fontFamily: fonts.sans,
+    fontFamily: fonts.sansSemi,
     fontSize: 10,
-    fontWeight: '600',
+  },
+  chevronCircle: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   formContent: {
     paddingHorizontal: space.lg,
@@ -402,61 +515,80 @@ const styles = StyleSheet.create({
   backBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    alignSelf: 'flex-start',
     gap: 6,
-    paddingVertical: 4,
+    paddingHorizontal: 13,
+    paddingVertical: 7,
+    borderRadius: radii.pill,
   },
   backBtnText: {
-    fontFamily: fonts.sans,
+    fontFamily: fonts.sansSemi,
     fontSize: 13,
-    letterSpacing: 0.3,
   },
   dateBadgeBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 6,
-    borderWidth: hairlineWidth,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: radii.pill,
     alignSelf: 'flex-start',
-    marginTop: space.sm,
+    marginTop: space.md,
   },
   dateBadgeText: {
-    fontFamily: fonts.sans,
+    fontFamily: fonts.sansSemi,
     fontSize: 13,
-    fontWeight: '500',
   },
-  input: {
-    fontFamily: fonts.serif,
-    fontSize: 18,
-    lineHeight: 26,
-    paddingVertical: space.sm,
-    borderBottomWidth: 1,
+  filledInput: {
+    fontFamily: fonts.sansMedium,
+    fontSize: 16,
+    lineHeight: 22,
+    paddingHorizontal: 16,
+    paddingVertical: 13,
+    borderRadius: radii.md,
+    borderWidth: 1,
   },
-  tierRow: { flexDirection: 'row', flexWrap: 'wrap', marginTop: space.sm },
-  tierItem: { marginRight: space.lg, paddingVertical: space.sm },
-  tierText: { fontFamily: fonts.sans, fontSize: 15 },
-  tierLine: { height: 2, marginTop: 4, backgroundColor: 'transparent' },
+  pillRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: space.sm,
+  },
+  selectorPill: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+  },
+  selectorPillText: {
+    fontFamily: fonts.sansMedium,
+    fontSize: 13,
+  },
   giftToggleBox: {
     padding: space.md,
-    borderRadius: 8,
+    borderRadius: radii.lg,
+    borderWidth: 1,
     marginTop: space.lg,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  giftToggleTitle: { fontFamily: fonts.serif, fontSize: 15 },
+  giftToggleTitle: { fontFamily: fonts.display, fontSize: 16 },
+  checkCircle: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   saveBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 14,
-    borderRadius: 4,
+    paddingVertical: 16,
+    borderRadius: radii.pill,
   },
   saveBtnText: {
-    fontFamily: fonts.sans,
-    fontSize: 14,
-    letterSpacing: 0.6,
-    fontWeight: '600',
+    fontFamily: fonts.sansSemi,
+    fontSize: 15,
   },
 });

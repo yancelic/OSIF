@@ -2,7 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { PressableScale } from './PressableScale';
-import { fonts, springs } from './theme';
+import { fonts, palette, radii, springs } from './theme';
 import { usePreferences } from '../context/AppContext';
 
 interface Props {
@@ -12,48 +12,104 @@ interface Props {
   onPress: () => void;
 }
 
-/** Kutusuz filtre: sadece tipografi + yay ile açılan ince alt çizgi. */
+/** Yumuşak kapsül filtre sekmesi: seçili durumda koyu böğürtlen / gül vurgusu ve nane sayaç. */
 export const FilterTab: React.FC<Props> = React.memo(({ label, count, active, onPress }) => {
-  const { colors } = usePreferences();
-  const line = useSharedValue(active ? 1 : 0);
+  const { colors, themeMode } = usePreferences();
+  const isDark = themeMode === 'dark';
+  const focus = useSharedValue(active ? 1 : 0);
   const mountedRef = useRef(false);
 
   useEffect(() => {
     if (!mountedRef.current) {
       mountedRef.current = true;
-      line.value = active ? 1 : 0;
+      focus.value = active ? 1 : 0;
       return;
     }
-    line.value = withSpring(active ? 1 : 0, springs.press);
-  }, [active, line]);
+    focus.value = withSpring(active ? 1 : 0, springs.press);
+  }, [active, focus]);
 
-  const lineStyle = useAnimatedStyle(() => ({ transform: [{ scaleX: line.value }], opacity: line.value }));
+  const pillMotion = useAnimatedStyle(() => ({
+    transform: [{ scale: 0.98 + 0.02 * focus.value }],
+  }));
+
+  const pillBg = active
+    ? (isDark ? colors.blush : colors.ink)
+    : colors.surface;
+  const pillBorder = active
+    ? (isDark ? colors.blush : colors.ink)
+    : colors.hairline;
+  const textColor = active
+    ? (isDark ? colors.onBlush : palette.frozenWater)
+    : colors.inkMuted;
+  const badgeBg = active
+    ? palette.tropicalMint
+    : colors.surfaceSoft;
+  const badgeText = active
+    ? palette.nightBordeaux
+    : colors.inkMuted;
 
   return (
-    <PressableScale
-      onPress={onPress}
-      inScrollView
-      hapticProfile="light"
-      scaleTo={0.94}
-      style={styles.tab}
-      accessibilityRole="tab"
-      accessibilityState={{ selected: active }}
-    >
-      <Text style={[styles.text, { color: colors.inkFaint }, active && { color: colors.ink }]}>
-        {label}
-        <Text style={[styles.count, { color: colors.inkFaint }]}>{`  ${count}`}</Text>
-      </Text>
-      <View style={styles.lineSlot}>
-        <Animated.View style={[styles.line, { backgroundColor: colors.accent }, lineStyle]} />
-      </View>
-    </PressableScale>
+    <Animated.View style={pillMotion}>
+      <PressableScale
+        onPress={onPress}
+        inScrollView
+        hapticProfile="light"
+        scaleTo={0.95}
+        style={[
+          styles.tab,
+          {
+            backgroundColor: pillBg,
+            borderColor: pillBorder,
+          },
+        ]}
+        accessibilityRole="tab"
+        accessibilityState={{ selected: active }}
+      >
+        <Text
+          style={[
+            styles.text,
+            {
+              color: textColor,
+              fontFamily: active ? fonts.sansSemi : fonts.sansMedium,
+            },
+          ]}
+        >
+          {label}
+        </Text>
+        <View style={[styles.countPill, { backgroundColor: badgeBg }]}>
+          <Text style={[styles.countText, { color: badgeText }]}>{count}</Text>
+        </View>
+      </PressableScale>
+    </Animated.View>
   );
 });
 
 const styles = StyleSheet.create({
-  tab: { marginRight: 24, paddingVertical: 8 },
-  text: { fontFamily: fonts.sans, fontSize: 14 },
-  count: { fontSize: 11 },
-  lineSlot: { height: 2, marginTop: 6 },
-  line: { height: 2 },
+  tab: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    marginRight: 10,
+    paddingHorizontal: 15,
+    paddingVertical: 9,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+  },
+  text: {
+    fontFamily: fonts.sansMedium,
+    fontSize: 13,
+  },
+  countPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: radii.pill,
+    minWidth: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  countText: {
+    fontFamily: fonts.sansBold,
+    fontSize: 11,
+    lineHeight: 14,
+  },
 });

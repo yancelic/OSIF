@@ -30,9 +30,10 @@ import {
   usePreferences,
   useSelectedContactId,
 } from '../context/AppContext';
-import { ContactWithDetails, GiftTag, GiftTagType } from '../types/index';
+import { ContactWithDetails, GiftTag, GiftTagType, ThemeMode } from '../types/index';
 import { GiftStatusSwitch } from '../ui/GiftStatusSwitch';
 import { PressableScale } from '../ui/PressableScale';
+import { SoftAura } from '../ui/SoftAura';
 import { formatEventDate } from '../ui/ContactRow';
 import { haptic } from '../ui/haptics';
 import { formatContactReminderSummary, getComposerPlaceholder, getTierLabel } from '../ui/labels';
@@ -42,55 +43,92 @@ import { AddContactModal } from '../ui/AddContactModal';
 import { EditContactModal } from '../ui/EditContactModal';
 import { CalendarImportModal } from '../ui/CalendarImportModal';
 import { CulturalCatalogModal } from '../ui/CulturalCatalogModal';
-import { ThemeColors, fonts, hairlineWidth, space, type } from '../ui/theme';
+import {
+  ThemeColors,
+  fonts,
+  getAvatarTone,
+  getCardShadow,
+  palette,
+  radii,
+  space,
+  type,
+} from '../ui/theme';
+
+function getInitials(name: string): string {
+  const parts = (name || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 1).toUpperCase();
+  return `${parts[0].slice(0, 1)}${parts[parts.length - 1].slice(0, 1)}`.toUpperCase();
+}
 
 const DirectoryRow = React.memo<{
   item: ContactWithDetails;
   colors: ThemeColors;
+  themeMode: ThemeMode;
   language: Language;
   anniversaryLabel: string;
   specialLabel: string;
   onSelect: (id: string) => void;
-}>(({ item, colors, language, anniversaryLabel, specialLabel, onSelect }) => {
+}>(({ item, colors, themeMode, language, anniversaryLabel, specialLabel, onSelect }) => {
   const handlePress = useCallback(() => {
     haptic('light');
     onSelect(item.id);
   }, [item.id, onSelect]);
+
+  const avatar = useMemo(
+    () => getAvatarTone(item.name, colors, themeMode),
+    [item.name, colors, themeMode]
+  );
+
+  const cardShadow = useMemo(() => getCardShadow(colors, themeMode), [colors, themeMode]);
 
   return (
     <Pressable
       onPress={handlePress}
       unstable_pressDelay={50}
       style={({ pressed }) => [
-        styles.directoryRow,
-        { borderBottomColor: colors.hairline },
-        pressed && { opacity: 0.65 },
+        styles.directoryCard,
+        {
+          backgroundColor: colors.surface,
+          borderColor: colors.hairline,
+        },
+        cardShadow,
+        pressed && { opacity: 0.72 },
       ]}
     >
-      <View style={{ flex: 1, paddingRight: space.sm }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-          <Text style={[type.title, { color: colors.ink, flexShrink: 1 }]} numberOfLines={1}>
+      <View style={[styles.rowAvatar, { backgroundColor: avatar.bg }]}>
+        <Text style={[styles.rowAvatarText, { color: avatar.fg }]}>{getInitials(item.name)}</Text>
+      </View>
+
+      <View style={styles.rowBody}>
+        <View style={styles.rowTitleWrap}>
+          <Text style={[styles.directoryName, { color: colors.ink }]} numberOfLines={1}>
             {item.name}
           </Text>
           {item.event_type && item.event_type !== 'birthday' && (
-            <Text style={[styles.eventBadge, { color: colors.accent, borderColor: colors.accent }]}>
-              {item.event_type === 'anniversary' ? anniversaryLabel : specialLabel}
-            </Text>
+            <View style={[styles.eventBadge, { backgroundColor: colors.surfaceBlush }]}>
+              <Text style={[styles.eventBadgeText, { color: colors.accent }]}>
+                {item.event_type === 'anniversary' ? anniversaryLabel : specialLabel}
+              </Text>
+            </View>
           )}
         </View>
-        <Text style={[type.meta, { marginTop: 3, color: colors.inkMuted }]} numberOfLines={1}>
+        <Text style={[styles.directoryMeta, { color: colors.inkMuted }]} numberOfLines={1}>
           {formatEventDate(item.next_birthday_date, language)}
-          <Text style={{ color: colors.inkFaint }}>{'   ·   '}</Text>
+          <Text style={{ color: colors.inkFaint }}>{'  ·  '}</Text>
           {getTierLabel(item.priority_tier, language)}
           {item.zodiac_sign && (
             <>
-              <Text style={{ color: colors.inkFaint }}>{'   ·   '}</Text>
+              <Text style={{ color: colors.inkFaint }}>{'  ·  '}</Text>
               {item.zodiac_sign.symbol} {getZodiacName(item.zodiac_sign.name, language)}
             </>
           )}
         </Text>
       </View>
-      <Feather name="chevron-right" size={18} color={colors.inkFaint} />
+
+      <View style={[styles.chevronCircle, { backgroundColor: colors.surfaceSoft }]}>
+        <Feather name="chevron-right" size={16} color={colors.inkMuted} />
+      </View>
     </Pressable>
   );
 });
@@ -98,7 +136,8 @@ const DirectoryRow = React.memo<{
 const ContactsDirectory: React.FC<{ hidden: boolean }> = React.memo(({ hidden }) => {
   const { contacts } = useContacts();
   const { selectContact } = useNavigationActions();
-  const { colors, language, t } = usePreferences();
+  const { colors, themeMode, language, t } = usePreferences();
+  const isDark = themeMode === 'dark';
 
   const [searchQuery, setSearchQuery] = useState('');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -121,23 +160,40 @@ const ContactsDirectory: React.FC<{ hidden: boolean }> = React.memo(({ hidden })
       <DirectoryRow
         item={item}
         colors={colors}
+        themeMode={themeMode}
         language={language}
         anniversaryLabel={anniversaryLabel}
         specialLabel={specialLabel}
         onSelect={selectContact}
       />
     ),
-    [colors, language, anniversaryLabel, specialLabel, selectContact]
+    [colors, themeMode, language, anniversaryLabel, specialLabel, selectContact]
   );
+
+  const cardShadow = useMemo(() => getCardShadow(colors, themeMode), [colors, themeMode]);
 
   const emptyElement = useMemo(
     () => (
-      <Text style={[styles.empty, { marginTop: space.xl, color: colors.inkFaint }]}>
-        {searchQuery ? t('noMatchingContact') : t('noContactsYet')}
-      </Text>
+      <View
+        style={[
+          styles.emptyDirectoryCard,
+          { backgroundColor: colors.surface, borderColor: colors.hairline },
+          cardShadow,
+        ]}
+      >
+        <View style={[styles.emptyIconCircle, { backgroundColor: colors.surfaceMint }]}>
+          <Feather name="users" size={22} color={isDark ? colors.mint : colors.ink} />
+        </View>
+        <Text style={[type.meta, { color: colors.inkMuted, textAlign: 'center', marginTop: space.sm }]}>
+          {searchQuery ? t('noMatchingContact') : t('noContactsYet')}
+        </Text>
+      </View>
     ),
-    [colors.inkFaint, searchQuery, t]
+    [colors, cardShadow, isDark, searchQuery, t]
   );
+
+  const fabBg = isDark ? colors.mint : colors.accent;
+  const fabFg = isDark ? colors.onMint : colors.onAccent;
 
   return (
     <View
@@ -147,17 +203,31 @@ const ContactsDirectory: React.FC<{ hidden: boolean }> = React.memo(({ hidden })
       style={[styles.screen, hidden && styles.hiddenLayer]}
     >
       <SafeAreaView style={[styles.screen, { backgroundColor: colors.canvas }]} edges={['top', 'left', 'right']}>
-        <View style={[styles.content, { flex: 1, paddingBottom: 0 }]}>
-          <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
-            {t('contactsEyebrow', { count: contacts.length })}
-          </Text>
-          <Text style={[type.display, { marginTop: space.xs, color: colors.ink }]}>
-            {t('contactsTitle')}
-          </Text>
+        <SoftAura />
+        <View style={[styles.directoryContent, { flex: 1, paddingBottom: 0 }]}>
+          <View style={styles.directoryTitleRow}>
+            <Text style={[type.display, { color: colors.ink }]}>
+              {t('contactsTitle')}
+            </Text>
+            <View style={[styles.countHeaderPill, { backgroundColor: colors.surfaceMint }]}>
+              <Text style={[styles.countHeaderText, { color: isDark ? colors.mint : colors.ink }]}>
+                {contacts.length}
+              </Text>
+            </View>
+          </View>
 
-          {/* Arama Kutusu */}
-          <View style={[styles.searchWrap, { backgroundColor: colors.bone }]}>
-            <Feather name="search" size={16} color={colors.inkFaint} />
+          {/* Yastıksı Arama Kutusu */}
+          <View
+            style={[
+              styles.searchWrap,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.borderSoft,
+              },
+              cardShadow,
+            ]}
+          >
+            <Feather name="search" size={17} color={colors.accent} />
             <TextInput
               value={searchQuery}
               onChangeText={setSearchQuery}
@@ -181,10 +251,22 @@ const ContactsDirectory: React.FC<{ hidden: boolean }> = React.memo(({ hidden })
                 haptic('light');
                 setIsCalendarImportOpen(true);
               }}
-              style={[styles.quickActionPill, { backgroundColor: colors.bone, borderColor: colors.hairline }]}
+              style={[
+                styles.quickActionPill,
+                { backgroundColor: colors.surfaceMint },
+              ]}
             >
-              <Feather name="download-cloud" size={13} color={colors.accent} />
-              <Text style={[styles.quickActionText, { color: colors.ink }]}>
+              <Feather
+                name="download-cloud"
+                size={14}
+                color={isDark ? colors.mint : colors.ink}
+              />
+              <Text
+                style={[
+                  styles.quickActionText,
+                  { color: isDark ? colors.mint : colors.ink },
+                ]}
+              >
                 {t('importFromCalendar')}
               </Text>
             </PressableScale>
@@ -194,10 +276,13 @@ const ContactsDirectory: React.FC<{ hidden: boolean }> = React.memo(({ hidden })
                 haptic('light');
                 setIsCulturalCatalogOpen(true);
               }}
-              style={[styles.quickActionPill, { backgroundColor: colors.bone, borderColor: colors.hairline }]}
+              style={[
+                styles.quickActionPill,
+                { backgroundColor: colors.surfaceBlush },
+              ]}
             >
-              <Feather name="gift" size={13} color={colors.accent} />
-              <Text style={[styles.quickActionText, { color: colors.ink }]}>
+              <Feather name="gift" size={14} color={colors.accent} />
+              <Text style={[styles.quickActionText, { color: colors.accent }]}>
                 {t('specialDays')}
               </Text>
             </PressableScale>
@@ -209,7 +294,7 @@ const ContactsDirectory: React.FC<{ hidden: boolean }> = React.memo(({ hidden })
             renderItem={renderItem}
             ListEmptyComponent={emptyElement}
             showsVerticalScrollIndicator={false}
-            contentContainerStyle={{ paddingBottom: 110, paddingTop: space.sm }}
+            contentContainerStyle={{ paddingBottom: 100, paddingTop: space.md }}
             keyboardShouldPersistTaps="handled"
             initialNumToRender={12}
             maxToRenderPerBatch={10}
@@ -222,12 +307,16 @@ const ContactsDirectory: React.FC<{ hidden: boolean }> = React.memo(({ hidden })
             <PressableScale
               onPress={() => setIsAddModalOpen(true)}
               hapticProfile="medium"
-              style={[styles.fab, { backgroundColor: colors.ink }]}
+              style={[
+                styles.fab,
+                { backgroundColor: fabBg },
+                cardShadow,
+              ]}
               accessibilityRole="button"
               accessibilityLabel={t('newContact')}
             >
-              <Feather name="plus" size={18} color={colors.canvas} />
-              <Text style={[styles.fabText, { color: colors.canvas }]}>{t('newContact')}</Text>
+              <Feather name="plus" size={18} color={fabFg} />
+              <Text style={[styles.fabText, { color: fabFg }]}>{t('newContact')}</Text>
             </PressableScale>
           </View>
         </View>
@@ -266,7 +355,8 @@ const ContactDetailView: React.FC<{ contact: ContactWithDetails }> = React.memo(
     deleteGiftHistoryItem,
   } = useContacts();
   const { selectContact } = useNavigationActions();
-  const { colors, language, t } = usePreferences();
+  const { colors, themeMode, language, t } = usePreferences();
+  const isDark = themeMode === 'dark';
   const insets = useSafeAreaInsets();
 
   const [editingSizes, setEditingSizes] = useState(false);
@@ -290,7 +380,7 @@ const ContactDetailView: React.FC<{ contact: ContactWithDetails }> = React.memo(
   const enterOpacity = useSharedValue(0);
   useEffect(() => {
     enterOpacity.value = withTiming(1, {
-      duration: 120,
+      duration: 140,
       easing: Easing.out(Easing.quad),
     });
   }, [enterOpacity]);
@@ -341,14 +431,15 @@ const ContactDetailView: React.FC<{ contact: ContactWithDetails }> = React.memo(
 
   const tagsOf = (tagType: GiftTagType) => (c.gift_tags || []).filter((g) => g.type === tagType);
   const days = c.days_until_next_birthday ?? 0;
-  const imminent = days <= 7;
+  const today = days === 0;
+  const imminent = days > 0 && days <= 7;
 
   const eventLabel =
     c.event_type === 'anniversary'
       ? (language === 'en' ? 'anniversary' : 'yıldönümü')
       : c.event_type === 'special'
-      ? (language === 'en' ? 'special day' : 'özel gün')
-      : (language === 'en' ? 'birthday' : 'doğum günü');
+        ? (language === 'en' ? 'special day' : 'özel gün')
+        : (language === 'en' ? 'birthday' : 'doğum günü');
 
   const saveSizes = async () => {
     try {
@@ -432,7 +523,7 @@ const ContactDetailView: React.FC<{ contact: ContactWithDetails }> = React.memo(
 
   const composerBottomPadding = isKeyboardVisible
     ? space.xs
-    : (insets.bottom > 0 ? insets.bottom : space.sm);
+    : (insets.bottom > 0 ? Math.min(insets.bottom, space.sm) : space.sm);
 
   // Bütçe hesabı
   const hasBudget = c.target_budget != null && !isNaN(Number(c.target_budget)) && Number(c.target_budget) > 0;
@@ -440,9 +531,37 @@ const ContactDetailView: React.FC<{ contact: ContactWithDetails }> = React.memo(
   const targetBudgetNum = Number(c.target_budget) || 1;
   const budgetRatio = hasBudget ? Math.min(1, Math.max(0, spent / targetBudgetNum)) : 0;
 
+  const cardShadow = useMemo(() => getCardShadow(colors, themeMode), [colors, themeMode]);
+  const avatar = useMemo(
+    () => getAvatarTone(c.name, colors, themeMode),
+    [c.name, colors, themeMode]
+  );
+
+  const countdownTileBg = today
+    ? colors.mint
+    : imminent
+      ? colors.surfaceBlush
+      : colors.surfaceMint;
+
+  const countdownNumColor = today
+    ? colors.onMint
+    : imminent
+      ? colors.accent
+      : (isDark ? palette.frozenWater : colors.ink);
+
+  const countdownLabelColor = today
+    ? colors.onMint
+    : imminent
+      ? colors.accent
+      : colors.inkMuted;
+
+  const sendBg = isDark ? colors.mint : colors.accent;
+  const sendFg = isDark ? colors.onMint : colors.onAccent;
+
   return (
     <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: colors.canvas, zIndex: 10 }, detailEnterStyle]}>
       <SafeAreaView style={[styles.screen, { backgroundColor: colors.canvas }]} edges={['top', 'left', 'right']}>
+        <SoftAura />
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
           <ScrollView
             contentContainerStyle={[styles.content, { paddingBottom: isKeyboardVisible ? space.xxl : space.xl }]}
@@ -452,86 +571,167 @@ const ContactDetailView: React.FC<{ contact: ContactWithDetails }> = React.memo(
           >
             {/* Üst Navigasyon & Düzenle Butonu */}
             <View style={styles.topNavRow}>
-              <BackLink onPress={() => selectContact(null)} label={t('backToContacts')} color={colors.ink} />
+              <PressableScale
+                onPress={() => selectContact(null)}
+                hitSlop={10}
+                scaleTo={0.95}
+                style={[
+                  styles.navPillBtn,
+                  { backgroundColor: colors.surface, borderColor: colors.hairline },
+                  cardShadow,
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel={t('backToContacts')}
+              >
+                <Feather name="arrow-left" size={16} color={colors.ink} />
+                <Text style={[styles.navPillText, { color: colors.ink }]}>{t('backToContacts')}</Text>
+              </PressableScale>
+
               <PressableScale
                 onPress={() => setIsEditModalOpen(true)}
-                hitSlop={12}
-                style={[styles.editBtn, { borderColor: colors.hairline }]}
+                hitSlop={10}
+                scaleTo={0.95}
+                style={[
+                  styles.editPillBtn,
+                  { backgroundColor: colors.surfaceBlush },
+                ]}
               >
-                <Feather name="edit-2" size={14} color={colors.ink} />
-                <Text style={[styles.editBtnText, { color: colors.ink }]}>{t('edit')}</Text>
+                <Feather name="edit-2" size={14} color={colors.accent} />
+                <Text style={[styles.editPillText, { color: colors.accent }]}>{t('edit')}</Text>
               </PressableScale>
             </View>
 
-            {/* Kimlik & Burç */}
-            <View style={{ marginTop: space.xl }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.sm }}>
-                <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
-                  {getTierLabel(c.priority_tier, language)}  ·  {formatEventDate(c.next_birthday_date, language)}
-                </Text>
-                {c.zodiac_sign?.symbol && c.zodiac_sign?.name ? (
-                  <Text style={[type.eyebrow, { color: colors.accent }]}>
-                    ·  {c.zodiac_sign.symbol} {getZodiacName(c.zodiac_sign.name, language)}
-                  </Text>
-                ) : null}
-              </View>
-              <Text style={[type.display, { marginTop: space.sm, color: colors.ink }]} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.7}>
-                {c.name}
-              </Text>
-            </View>
-
-            {/* Gün sayısı ve yaş */}
-            <View style={styles.figures}>
-              <View style={styles.figure}>
-                {days === 0 ? (
-                  <Text style={[styles.bigNumber, { color: colors.accent, fontStyle: 'italic', fontSize: 40 }]}>{t('today')}</Text>
-                ) : (
-                  <Text style={[styles.bigNumber, { color: colors.ink }, imminent && { color: colors.accent }]}>{days}</Text>
-                )}
-                <Text style={[styles.figureLabel, { color: colors.inkMuted }]}>{days === 0 ? eventLabel : t('daysLeft')}</Text>
-              </View>
-              <View style={[styles.vRule, { backgroundColor: colors.hairline }]} />
-              <View style={styles.figure}>
-                <Text style={[styles.bigNumber, { color: colors.ink }]}>{c.upcoming_age ?? '—'}</Text>
-                <Text style={[styles.figureLabel, { color: colors.inkMuted }]}>
-                  {c.upcoming_age != null
-                    ? c.event_type === 'anniversary'
-                      ? t('upcomingAnniversary', { age: c.upcoming_age })
-                      : t('upcomingAgeTurns', { age: c.upcoming_age })
-                    : t('ageUnknown')}
-                </Text>
-              </View>
-            </View>
-
-            {/* Bütçe Kartı */}
-            {isGiftActive && hasBudget && (
-              <View style={[styles.budgetCard, { backgroundColor: colors.bone, borderColor: colors.hairline }]}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <Text style={[type.eyebrow, { color: colors.inkMuted }]}>{t('giftBudget')}</Text>
-                  <Text style={[styles.budgetNumbers, { color: colors.ink }]}>
-                    {spent.toLocaleString(language === 'en' ? 'en-US' : 'tr-TR')} {language === 'en' ? '' : 'TL'} / <Text style={{ color: colors.inkMuted }}>{targetBudgetNum.toLocaleString(language === 'en' ? 'en-US' : 'tr-TR')} {language === 'en' ? '' : 'TL'}</Text>
+            {/* Profil Hero Kartı */}
+            <View
+              style={[
+                styles.heroProfileCard,
+                { backgroundColor: colors.surface, borderColor: colors.hairline },
+                cardShadow,
+              ]}
+            >
+              <View style={styles.heroProfileTop}>
+                <View style={[styles.heroAvatar, { backgroundColor: avatar.bg }]}>
+                  <Text style={[styles.heroAvatarText, { color: avatar.fg }]}>
+                    {getInitials(c.name)}
                   </Text>
                 </View>
-                <View style={[styles.budgetTrack, { backgroundColor: colors.stone }]}>
-                  <View style={[styles.budgetFill, { width: `${budgetRatio * 100}%`, backgroundColor: budgetRatio >= 1 ? colors.accent : colors.ink }]} />
+                <View style={{ flex: 1 }}>
+                  <Text
+                    style={[styles.heroName, { color: colors.ink }]}
+                    numberOfLines={2}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.75}
+                  >
+                    {c.name}
+                  </Text>
+                  <View style={styles.metaPillsRow}>
+                    <View style={[styles.metaPill, { backgroundColor: colors.surfaceSoft }]}>
+                      <Text style={[styles.metaPillText, { color: colors.inkMuted }]}>
+                        {getTierLabel(c.priority_tier, language)}
+                      </Text>
+                    </View>
+                    <View style={[styles.metaPill, { backgroundColor: colors.surfaceMint }]}>
+                      <Text style={[styles.metaPillText, { color: isDark ? colors.mint : colors.ink }]}>
+                        {formatEventDate(c.next_birthday_date, language)}
+                      </Text>
+                    </View>
+                    {c.zodiac_sign?.symbol && c.zodiac_sign?.name ? (
+                      <View style={[styles.metaPill, { backgroundColor: colors.surfaceBlush }]}>
+                        <Text style={[styles.metaPillText, { color: colors.accent }]}>
+                          {c.zodiac_sign.symbol} {getZodiacName(c.zodiac_sign.name, language)}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
                 </View>
               </View>
-            )}
 
-            {c.notes ? <Text style={[styles.notes, { color: colors.inkMuted }]}>{c.notes}</Text> : null}
+              {/* Yumuşak İstatistik Karoları */}
+              <View style={styles.statTilesRow}>
+                <View style={[styles.statTile, { backgroundColor: countdownTileBg }]}>
+                  {today ? (
+                    <Text style={[styles.statBigToday, { color: countdownNumColor }]}>{t('today')}</Text>
+                  ) : (
+                    <Text style={[styles.statBigNum, { color: countdownNumColor }]}>{days}</Text>
+                  )}
+                  <Text style={[styles.statLabel, { color: countdownLabelColor }]}>
+                    {today ? eventLabel : t('daysLeft')}
+                  </Text>
+                </View>
 
-            {/* Hediye durumu */}
+                <View style={[styles.statTile, { backgroundColor: colors.surfaceSoft }]}>
+                  <Text style={[styles.statBigNum, { color: colors.ink }]}>{c.upcoming_age ?? '—'}</Text>
+                  <Text style={[styles.statLabel, { color: colors.inkMuted }]}>
+                    {c.upcoming_age != null
+                      ? c.event_type === 'anniversary'
+                        ? t('upcomingAnniversary', { age: c.upcoming_age })
+                        : t('upcomingAgeTurns', { age: c.upcoming_age })
+                      : t('ageUnknown')}
+                  </Text>
+                </View>
+              </View>
+            </View>
+
+            {/* Notlar */}
+            {c.notes ? (
+              <View
+                style={[
+                  styles.notesCard,
+                  {
+                    backgroundColor: colors.surfaceBlush,
+                    borderLeftColor: colors.blush,
+                  },
+                ]}
+              >
+                <Text style={[styles.notesText, { color: colors.ink }]}>{c.notes}</Text>
+              </View>
+            ) : null}
+
+            {/* Hediye Durumu & Bütçe Kartı */}
             {isGiftActive && (
-              <View style={[styles.sectionRow, { borderTopColor: colors.hairline, borderBottomColor: colors.hairline }]}>
-                <View>
-                  <Text style={[type.eyebrow, { color: colors.inkMuted }]}>{t('giftStatus')}</Text>
-                  <Text style={[type.meta, { marginTop: 4, color: colors.inkMuted }]}>{t('tapToCycle')}</Text>
+              <View
+                style={[
+                  styles.sectionCard,
+                  { backgroundColor: colors.surface, borderColor: colors.hairline },
+                  cardShadow,
+                ]}
+              >
+                <View style={styles.giftStatusRow}>
+                  <View style={{ flex: 1, paddingRight: space.md }}>
+                    <Text style={[type.eyebrow, { color: colors.ink }]}>{t('giftStatus')}</Text>
+                    <Text style={[type.meta, { marginTop: 3, color: colors.inkMuted }]}>{t('tapToCycle')}</Text>
+                  </View>
+                  <GiftStatusSwitch status={c.gift_status} onCycle={() => cycleGiftStatus(c.id)} />
                 </View>
-                <GiftStatusSwitch status={c.gift_status} onCycle={() => cycleGiftStatus(c.id)} />
+
+                {hasBudget && (
+                  <View style={[styles.budgetSubSection, { borderTopColor: colors.hairline }]}>
+                    <View style={styles.budgetHeaderRow}>
+                      <Text style={[type.eyebrow, { color: colors.inkMuted }]}>{t('giftBudget')}</Text>
+                      <Text style={[styles.budgetNumbers, { color: colors.ink }]}>
+                        {spent.toLocaleString(language === 'en' ? 'en-US' : 'tr-TR')} {language === 'en' ? '' : 'TL'} /{' '}
+                        <Text style={{ color: colors.inkMuted }}>
+                          {targetBudgetNum.toLocaleString(language === 'en' ? 'en-US' : 'tr-TR')} {language === 'en' ? '' : 'TL'}
+                        </Text>
+                      </Text>
+                    </View>
+                    <View style={[styles.budgetTrack, { backgroundColor: colors.surfaceSoft }]}>
+                      <View
+                        style={[
+                          styles.budgetFill,
+                          {
+                            width: `${budgetRatio * 100}%`,
+                            backgroundColor: budgetRatio >= 1 ? colors.accent : colors.mint,
+                          },
+                        ]}
+                      />
+                    </View>
+                  </View>
+                )}
               </View>
             )}
 
-            {/* Hatırlatma Planı */}
+            {/* Hatırlatma Planı Kartı */}
             <PressableScale
               inScrollView
               onPress={() => {
@@ -539,181 +739,313 @@ const ContactDetailView: React.FC<{ contact: ContactWithDetails }> = React.memo(
                 setIsEditModalOpen(true);
               }}
               style={[
-                styles.sectionRow,
-                {
-                  borderTopWidth: isGiftActive ? 0 : hairlineWidth,
-                  borderTopColor: colors.hairline,
-                  borderBottomColor: colors.hairline,
-                },
+                styles.reminderCard,
+                { backgroundColor: colors.surface, borderColor: colors.hairline },
+                cardShadow,
               ]}
             >
-              <View style={{ flex: 1, paddingRight: space.md }}>
-                <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
+              <View style={[styles.reminderIconCircle, { backgroundColor: colors.surfaceBlush }]}>
+                <Feather name="bell" size={17} color={colors.accent} />
+              </View>
+              <View style={{ flex: 1, paddingRight: space.sm }}>
+                <Text style={[type.eyebrow, { color: colors.ink }]}>
                   {language === 'en' ? 'Reminder Schedule' : 'Hatırlatma Planı'}
                 </Text>
-                <Text style={[type.meta, { marginTop: 4, color: colors.ink }]}>
+                <Text style={[type.meta, { marginTop: 2, color: colors.inkMuted }]}>
                   {formatContactReminderSummary(c, language)}
                 </Text>
               </View>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                <Feather name="bell" size={14} color={colors.accent} />
-                <Feather name="chevron-right" size={16} color={colors.inkFaint} />
+              <View style={[styles.chevronCircle, { backgroundColor: colors.surfaceSoft }]}>
+                <Feather name="chevron-right" size={16} color={colors.inkMuted} />
               </View>
             </PressableScale>
 
-            {/* Bedenler */}
+            {/* Bedenler Kartı */}
             {isGiftActive && (
-              <>
-                <View style={[styles.sectionHead, { borderBottomColor: colors.hairline }]}>
-                  <Text style={[type.eyebrow, { color: colors.inkMuted }]}>{t('sizes')}</Text>
+              <View
+                style={[
+                  styles.sectionCard,
+                  { backgroundColor: colors.surface, borderColor: colors.hairline },
+                  cardShadow,
+                ]}
+              >
+                <View style={styles.cardHeaderRow}>
+                  <Text style={[type.eyebrow, { color: colors.ink }]}>{t('sizes')}</Text>
                   <PressableScale
+                    inScrollView
                     onPress={() => (editingSizes ? saveSizes() : setEditingSizes(true))}
                     hapticProfile={editingSizes ? 'none' : 'light'}
-                    hitSlop={12}
+                    hitSlop={10}
+                    style={[
+                      styles.smallActionPill,
+                      {
+                        backgroundColor: editingSizes
+                          ? (isDark ? colors.mint : colors.accent)
+                          : colors.surfaceSoft,
+                      },
+                    ]}
                   >
-                    <Text style={[styles.action, { color: colors.accent }]}>{editingSizes ? t('save') : t('edit')}</Text>
+                    <Text
+                      style={[
+                        styles.smallActionText,
+                        {
+                          color: editingSizes
+                            ? (isDark ? colors.onMint : colors.onAccent)
+                            : colors.accent,
+                        },
+                      ]}
+                    >
+                      {editingSizes ? t('save') : t('edit')}
+                    </Text>
                   </PressableScale>
                 </View>
+
                 {editingSizes ? (
-                  <View style={styles.sizeEdit}>
-                    <SizeInput label={t('topSize')} value={clothingInput} onChangeText={setClothingInput} placeholder="L" colors={colors} />
-                    <SizeInput label={t('shoeSize')} value={shoesInput} onChangeText={setShoesInput} placeholder="43" colors={colors} />
+                  <View style={styles.sizeEditRow}>
+                    <SizeInput
+                      label={t('topSize')}
+                      value={clothingInput}
+                      onChangeText={setClothingInput}
+                      placeholder="L"
+                      colors={colors}
+                    />
+                    <SizeInput
+                      label={t('shoes')}
+                      value={shoesInput}
+                      onChangeText={setShoesInput}
+                      placeholder="43"
+                      colors={colors}
+                    />
                   </View>
                 ) : (
-                  <Text style={[styles.sizes, { color: colors.ink }]}>
-                    <Text style={[styles.sizeKey, { color: colors.inkMuted }]}>{t('topSize').toUpperCase()} </Text>
-                    {c.clothing_size || '—'}
-                    <Text style={[styles.sizeSep, { color: colors.inkFaint }]}>{'   •   '}</Text>
-                    <Text style={[styles.sizeKey, { color: colors.inkMuted }]}>{t('shoes').toUpperCase()} </Text>
-                    {c.shoe_size || '—'}
-                  </Text>
+                  <View style={styles.sizeChipsRow}>
+                    <View style={[styles.sizeChip, { backgroundColor: colors.surfaceSoft }]}>
+                      <Text style={[styles.sizeChipLabel, { color: colors.inkMuted }]}>{t('topSize')}</Text>
+                      <Text style={[styles.sizeChipValue, { color: colors.ink }]}>
+                        {c.clothing_size || '—'}
+                      </Text>
+                    </View>
+                    <View style={[styles.sizeChip, { backgroundColor: colors.surfaceSoft }]}>
+                      <Text style={[styles.sizeChipLabel, { color: colors.inkMuted }]}>{t('shoes')}</Text>
+                      <Text style={[styles.sizeChipValue, { color: colors.ink }]}>
+                        {c.shoe_size || '—'}
+                      </Text>
+                    </View>
+                  </View>
                 )}
-              </>
+              </View>
             )}
 
             {/* Hediye Fikirleri (Bağlantı Açılabilir) */}
             {isGiftActive && (
               <TagSection
                 title={t('giftIdeas')}
+                dotColor={palette.tropicalMint}
                 tags={tagsOf('wishlist_item')}
                 empty={t('noGiftIdeas')}
                 onRemove={removeTag}
                 onOpenUrl={openUrl}
                 colors={colors}
+                cardShadow={cardShadow}
                 t={t}
               />
             )}
             <TagSection
               title={t('likes')}
+              dotColor={palette.blushPop}
               tags={tagsOf('like')}
               empty={t('noLikes')}
               onRemove={removeTag}
               colors={colors}
+              cardShadow={cardShadow}
               t={t}
             />
             <TagSection
               title={t('dislikes')}
+              dotColor={colors.accent}
               tags={tagsOf('dislike')}
               empty={t('noDislikes')}
               onRemove={removeTag}
               colors={colors}
+              cardShadow={cardShadow}
               t={t}
             />
 
-            {/* Geçmiş Yıllar Hediyeleri */}
+            {/* Geçmiş Yıllar Hediyeleri Kartı */}
             {isGiftActive && (
-              <View style={{ marginTop: space.xl }}>
-                <View style={[styles.sectionHead, { borderBottomColor: colors.hairline }]}>
-                  <Text style={[type.eyebrow, { color: colors.inkMuted }]}>{t('pastGifts')}</Text>
+              <View
+                style={[
+                  styles.sectionCard,
+                  { backgroundColor: colors.surface, borderColor: colors.hairline },
+                  cardShadow,
+                ]}
+              >
+                <View style={styles.cardHeaderRow}>
+                  <Text style={[type.eyebrow, { color: colors.ink }]}>{t('pastGifts')}</Text>
                   <PressableScale
+                    inScrollView
                     onPress={() => setShowAddHistory(!showAddHistory)}
                     hitSlop={10}
+                    style={[styles.smallActionPill, { backgroundColor: colors.surfaceBlush }]}
                   >
-                    <Text style={[styles.action, { color: colors.accent }]}>
+                    <Text style={[styles.smallActionText, { color: colors.accent }]}>
                       {showAddHistory ? t('close') : t('addPastGift')}
                     </Text>
                   </PressableScale>
                 </View>
 
                 {showAddHistory && (
-                  <View style={[styles.addHistoryPanel, { backgroundColor: colors.bone, borderColor: colors.hairline }]}>
-                    <View style={{ flexDirection: 'row', gap: space.md }}>
+                  <View style={[styles.addHistoryPanel, { backgroundColor: colors.surfaceSoft }]}>
+                    <View style={{ flexDirection: 'row', gap: space.sm }}>
                       <TextInput
                         value={histYear}
                         onChangeText={setHistYear}
                         placeholder="2025"
                         placeholderTextColor={colors.inkFaint}
                         keyboardType="numeric"
-                        style={[styles.histYearInput, { color: colors.ink, borderBottomColor: colors.ink }]}
+                        style={[
+                          styles.histFilledInput,
+                          styles.histYearInput,
+                          { backgroundColor: colors.surface, color: colors.ink, borderColor: colors.borderSoft },
+                        ]}
                       />
                       <TextInput
                         value={histTitle}
                         onChangeText={setHistTitle}
                         placeholder={t('pastGiftNamePlaceholder')}
                         placeholderTextColor={colors.inkFaint}
-                        style={[styles.histTitleInput, { color: colors.ink, borderBottomColor: colors.ink }]}
+                        style={[
+                          styles.histFilledInput,
+                          { flex: 1, backgroundColor: colors.surface, color: colors.ink, borderColor: colors.borderSoft },
+                        ]}
                       />
                     </View>
-                    <View style={{ flexDirection: 'row', gap: space.md, marginTop: space.sm, alignItems: 'center' }}>
+                    <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.sm, alignItems: 'center' }}>
                       <TextInput
                         value={histPrice}
                         onChangeText={setHistPrice}
                         placeholder={t('amountPlaceholder')}
                         placeholderTextColor={colors.inkFaint}
                         keyboardType="numeric"
-                        style={[styles.histPriceInput, { color: colors.ink, borderBottomColor: colors.ink }]}
+                        style={[
+                          styles.histFilledInput,
+                          { flex: 1, backgroundColor: colors.surface, color: colors.ink, borderColor: colors.borderSoft },
+                        ]}
                       />
                       <PressableScale
+                        inScrollView
                         onPress={handleAddHistory}
-                        style={[styles.histSaveBtn, { backgroundColor: colors.ink }]}
+                        style={[
+                          styles.histSaveBtn,
+                          { backgroundColor: isDark ? colors.mint : colors.accent },
+                        ]}
                       >
-                        <Text style={[styles.histSaveBtnText, { color: colors.canvas }]}>{t('save')}</Text>
+                        <Text
+                          style={[
+                            styles.histSaveBtnText,
+                            { color: isDark ? colors.onMint : colors.onAccent },
+                          ]}
+                        >
+                          {t('save')}
+                        </Text>
                       </PressableScale>
                     </View>
                   </View>
                 )}
 
                 {c.gift_history && c.gift_history.length > 0 ? (
-                  c.gift_history.map((hist) => (
-                    <View key={hist.id} style={[styles.historyRow, { borderBottomColor: colors.hairline }]}>
-                      <Text style={[styles.historyYear, { color: colors.accent }]}>{hist.year}</Text>
-                      <View style={{ flex: 1, paddingHorizontal: space.sm }}>
-                        <Text style={[styles.historyTitle, { color: colors.ink }]}>{hist.title}</Text>
-                        {hist.price != null && !isNaN(Number(hist.price)) && (
-                          <Text style={[type.meta, { color: colors.inkMuted, fontSize: 12 }]}>
-                            {Number(hist.price).toLocaleString(language === 'en' ? 'en-US' : 'tr-TR')} {language === 'en' ? '' : 'TL'}
-                          </Text>
-                        )}
+                  <View style={{ marginTop: space.sm }}>
+                    {c.gift_history.map((hist, idx) => (
+                      <View
+                        key={hist.id}
+                        style={[
+                          styles.historyRow,
+                          idx < (c.gift_history?.length ?? 0) - 1 && {
+                            borderBottomWidth: 1,
+                            borderBottomColor: colors.hairline,
+                          },
+                        ]}
+                      >
+                        <View style={[styles.historyYearBadge, { backgroundColor: colors.surfaceBlush }]}>
+                          <Text style={[styles.historyYearText, { color: colors.accent }]}>{hist.year}</Text>
+                        </View>
+                        <View style={{ flex: 1, paddingHorizontal: space.sm }}>
+                          <Text style={[styles.historyTitle, { color: colors.ink }]}>{hist.title}</Text>
+                          {hist.price != null && !isNaN(Number(hist.price)) && (
+                            <Text style={[type.meta, { color: colors.inkMuted, fontSize: 12 }]}>
+                              {Number(hist.price).toLocaleString(language === 'en' ? 'en-US' : 'tr-TR')} {language === 'en' ? '' : 'TL'}
+                            </Text>
+                          )}
+                        </View>
+                        <PressableScale inScrollView onPress={() => deleteGiftHistoryItem(hist.id)} hitSlop={10}>
+                          <Feather name="trash-2" size={15} color={colors.inkFaint} />
+                        </PressableScale>
                       </View>
-                      <PressableScale onPress={() => deleteGiftHistoryItem(hist.id)} hitSlop={10}>
-                        <Feather name="trash-2" size={14} color={colors.inkFaint} />
-                      </PressableScale>
-                    </View>
-                  ))
+                    ))}
+                  </View>
                 ) : (
-                  <Text style={[styles.empty, { color: colors.inkFaint }]}>{t('noPastGifts')}</Text>
+                  <Text style={[styles.emptyInCard, { color: colors.inkFaint }]}>{t('noPastGifts')}</Text>
                 )}
               </View>
             )}
 
             {/* Kişiyi Sil */}
-            <PressableScale onPress={confirmDelete} hapticProfile="none" style={styles.danger} hitSlop={8}>
+            <PressableScale
+              inScrollView
+              onPress={confirmDelete}
+              hapticProfile="none"
+              style={[styles.dangerPill, { backgroundColor: colors.accentSoft }]}
+              hitSlop={8}
+            >
+              <Feather name="trash-2" size={14} color={colors.accent} />
               <Text style={[styles.dangerText, { color: colors.accent }]}>{t('deleteContact')}</Text>
             </PressableScale>
-            <View style={{ height: space.xl }} />
+            <View style={{ height: space.lg }} />
           </ScrollView>
 
-          {/* Hızlı ekleme Barı */}
-          <View style={[styles.composer, { backgroundColor: colors.canvas, borderTopColor: colors.hairline, paddingBottom: composerBottomPadding }]}>
+          {/* Yüzen Yumuşak Hızlı Ekleme Barı */}
+          <View
+            style={[
+              styles.composer,
+              {
+                backgroundColor: colors.surface,
+                borderTopColor: colors.hairline,
+                shadowColor: colors.shadow,
+                paddingBottom: composerBottomPadding,
+              },
+              isDark ? styles.composerShadowDark : styles.composerShadowLight,
+            ]}
+          >
             <View style={styles.composerTypes}>
-              {availableComposerTypes.map((item) => (
-                <PressableScale key={item.key} onPress={() => setDraftType(item.key)} hapticProfile="selection" scaleTo={0.94} style={styles.composerType}>
-                  <Text style={[styles.composerTypeText, { color: colors.inkFaint }, draftType === item.key && { color: colors.ink }]}>
-                    {item.label}
-                  </Text>
-                  <View style={[styles.tierLine, draftType === item.key && { backgroundColor: colors.accent }]} />
-                </PressableScale>
-              ))}
+              {availableComposerTypes.map((item) => {
+                const active = draftType === item.key;
+                return (
+                  <PressableScale
+                    key={item.key}
+                    onPress={() => setDraftType(item.key)}
+                    hapticProfile="selection"
+                    scaleTo={0.95}
+                    style={[
+                      styles.composerTypePill,
+                      {
+                        backgroundColor: active ? colors.surfaceBlush : colors.surfaceSoft,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.composerTypeText,
+                        {
+                          color: active ? colors.accent : colors.inkMuted,
+                          fontFamily: active ? fonts.sansSemi : fonts.sansMedium,
+                        },
+                      ]}
+                    >
+                      {item.label}
+                    </Text>
+                  </PressableScale>
+                );
+              })}
             </View>
 
             {draftType === 'wishlist_item' && showUrlInput && (
@@ -725,7 +1057,14 @@ const ContactDetailView: React.FC<{ contact: ContactWithDetails }> = React.memo(
                 selectionColor={colors.accent}
                 autoCapitalize="none"
                 keyboardType="url"
-                style={[styles.urlInput, { color: colors.ink, borderBottomColor: colors.hairline }]}
+                style={[
+                  styles.urlInput,
+                  {
+                    backgroundColor: colors.surfaceSoft,
+                    color: colors.ink,
+                    borderColor: colors.borderSoft,
+                  },
+                ]}
               />
             )}
 
@@ -734,9 +1073,12 @@ const ContactDetailView: React.FC<{ contact: ContactWithDetails }> = React.memo(
                 <PressableScale
                   onPress={() => setShowUrlInput(!showUrlInput)}
                   hitSlop={8}
-                  style={[styles.linkToggle, { backgroundColor: showUrlInput ? colors.bone : 'transparent' }]}
+                  style={[
+                    styles.linkToggle,
+                    { backgroundColor: showUrlInput ? colors.surfaceBlush : colors.surfaceSoft },
+                  ]}
                 >
-                  <Feather name="link" size={16} color={showUrlInput ? colors.accent : colors.inkFaint} />
+                  <Feather name="link" size={16} color={showUrlInput ? colors.accent : colors.inkMuted} />
                 </PressableScale>
               )}
               <TextInput
@@ -747,10 +1089,22 @@ const ContactDetailView: React.FC<{ contact: ContactWithDetails }> = React.memo(
                 placeholder={getComposerPlaceholder(draftType, c.name, language)}
                 placeholderTextColor={colors.inkFaint}
                 selectionColor={colors.accent}
-                style={[styles.composerInput, { color: colors.ink, borderBottomColor: colors.ink }]}
+                style={[
+                  styles.composerInput,
+                  {
+                    backgroundColor: colors.surfaceSoft,
+                    color: colors.ink,
+                  },
+                ]}
               />
-              <PressableScale onPress={submitDraft} hapticProfile="none" hitSlop={10} style={[styles.send, { backgroundColor: colors.ink }]} accessibilityLabel={t('addTagBtn')}>
-                <Feather name="arrow-up" size={18} color={colors.canvas} />
+              <PressableScale
+                onPress={submitDraft}
+                hapticProfile="none"
+                hitSlop={10}
+                style={[styles.send, { backgroundColor: sendBg }]}
+                accessibilityLabel={t('addTagBtn')}
+              >
+                <Feather name="arrow-up" size={18} color={sendFg} />
               </PressableScale>
             </View>
           </View>
@@ -792,41 +1146,42 @@ export const ContactDetailScreen: React.FC = React.memo(() => {
   );
 });
 
-const BackLink: React.FC<{ onPress: () => void; label?: string; color: string }> = ({ onPress, label = 'Contacts', color }) => (
-  <PressableScale onPress={onPress} hitSlop={12} scaleTo={0.94} style={styles.back} accessibilityRole="button" accessibilityLabel={label}>
-    <Feather name="arrow-left" size={18} color={color} />
-    <Text style={[styles.backText, { color }]}>{label}</Text>
-  </PressableScale>
-);
-
-const SizeInput: React.FC<{ label: string; value: string; onChangeText: (t: string) => void; placeholder: string; colors: any }> = ({
-  label,
-  value,
-  onChangeText,
-  placeholder,
-  colors,
-}) => (
+const SizeInput: React.FC<{
+  label: string;
+  value: string;
+  onChangeText: (t: string) => void;
+  placeholder: string;
+  colors: ThemeColors;
+}> = ({ label, value, onChangeText, placeholder, colors }) => (
   <View style={{ flex: 1 }}>
-    <Text style={[styles.sizeKey, { color: colors.inkMuted }]}>{label.toUpperCase()}</Text>
+    <Text style={[styles.sizeInputLabel, { color: colors.inkMuted }]}>{label}</Text>
     <TextInput
       value={value}
       onChangeText={onChangeText}
       placeholder={placeholder}
       placeholderTextColor={colors.inkFaint}
       selectionColor={colors.accent}
-      style={[styles.sizeInput, { color: colors.ink, borderBottomColor: colors.ink }]}
+      style={[
+        styles.sizeInput,
+        {
+          backgroundColor: colors.surfaceSoft,
+          color: colors.ink,
+          borderColor: colors.borderSoft,
+        },
+      ]}
     />
   </View>
 );
 
 const TagRowItem: React.FC<{
   tag: GiftTag;
-  index: number;
+  dotColor: string;
+  isLast: boolean;
   onRemove: (id: string) => void;
   onOpenUrl?: (url: string | null) => void;
-  colors: any;
+  colors: ThemeColors;
   t: (key: any, params?: any) => string;
-}> = ({ tag, index, onRemove, onOpenUrl, colors, t }) => {
+}> = ({ tag, dotColor, isLast, onRemove, onOpenUrl, colors, t }) => {
   const [expanded, setExpanded] = useState(false);
   const [isExpandable, setIsExpandable] = useState(
     () => tag.title.length > 55 || tag.title.includes('\n')
@@ -846,9 +1201,12 @@ const TagRowItem: React.FC<{
       entering={FadeInDown.duration(220)}
       exiting={FadeOutLeft.duration(180)}
       layout={LinearTransition.springify().damping(18)}
-      style={[styles.tagRow, { borderBottomColor: colors.hairline }]}
+      style={[
+        styles.tagRow,
+        !isLast && { borderBottomWidth: 1, borderBottomColor: colors.hairline },
+      ]}
     >
-      <Text style={[styles.tagIndex, { color: colors.inkFaint }]}>{String(index + 1).padStart(2, '0')}</Text>
+      <View style={[styles.tagDot, { backgroundColor: dotColor }]} />
       <View style={{ flex: 1, marginRight: space.md, position: 'relative' }}>
         {/* Hidden measurement text to detect if content exceeds 2 lines on any display */}
         <Text
@@ -886,9 +1244,9 @@ const TagRowItem: React.FC<{
           </Text>
         </Pressable>
 
-        {/* WhatsApp-style "Devamını oku" / "Daha az" button */}
         {isExpandable && (
           <PressableScale
+            inScrollView
             onPress={toggleExpand}
             hapticProfile="light"
             hitSlop={8}
@@ -910,7 +1268,11 @@ const TagRowItem: React.FC<{
         )}
 
         {typeof tag.url === 'string' && tag.url.trim().length > 0 && (
-          <PressableScale onPress={() => onOpenUrl && onOpenUrl(tag.url)} style={styles.tagLinkRow}>
+          <PressableScale
+            inScrollView
+            onPress={() => onOpenUrl && onOpenUrl(tag.url)}
+            style={[styles.tagLinkChip, { backgroundColor: colors.surfaceSoft }]}
+          >
             <Feather name="external-link" size={12} color={colors.accent} />
             <Text style={[styles.tagLinkText, { color: colors.accent }]} numberOfLines={1}>
               {tag.url.replace(/^https?:\/\//, '')}
@@ -919,15 +1281,16 @@ const TagRowItem: React.FC<{
         )}
       </View>
       <PressableScale
+        inScrollView
         onPress={() => onRemove(tag.id)}
         hapticProfile="light"
-        hitSlop={14}
-        scaleTo={0.8}
-        style={styles.tagDeleteBtn}
+        hitSlop={12}
+        scaleTo={0.85}
+        style={[styles.tagDeleteBtn, { backgroundColor: colors.surfaceSoft }]}
         accessibilityRole="button"
         accessibilityLabel={`${tag.title}`}
       >
-        <Feather name="x" size={16} color={colors.inkFaint} />
+        <Feather name="x" size={13} color={colors.inkMuted} />
       </PressableScale>
     </Animated.View>
   );
@@ -935,34 +1298,50 @@ const TagRowItem: React.FC<{
 
 const TagSection: React.FC<{
   title: string;
+  dotColor: string;
   tags?: GiftTag[];
   empty: string;
   onRemove: (id: string) => void;
   onOpenUrl?: (url: string | null) => void;
-  colors: any;
+  colors: ThemeColors;
+  cardShadow: ReturnType<typeof getCardShadow>;
   t: (key: any, params?: any) => string;
-}> = ({ title, tags = [], empty, onRemove, onOpenUrl, colors, t }) => {
+}> = ({ title, dotColor, tags = [], empty, onRemove, onOpenUrl, colors, cardShadow, t }) => {
   const safeTags = tags || [];
   return (
-    <View>
-      <View style={[styles.sectionHead, { borderBottomColor: colors.hairline }]}>
-        <Text style={[type.eyebrow, { color: colors.inkMuted }]}>{title}</Text>
-        <Text style={[styles.count, { color: colors.inkFaint }]}>{safeTags.length}</Text>
+    <View
+      style={[
+        styles.sectionCard,
+        { backgroundColor: colors.surface, borderColor: colors.hairline },
+        cardShadow,
+      ]}
+    >
+      <View style={styles.cardHeaderRow}>
+        <View style={styles.tagHeaderLeft}>
+          <View style={[styles.sectionHeaderDot, { backgroundColor: dotColor }]} />
+          <Text style={[type.eyebrow, { color: colors.ink }]}>{title}</Text>
+        </View>
+        <View style={[styles.countPill, { backgroundColor: colors.surfaceSoft }]}>
+          <Text style={[styles.countText, { color: colors.inkMuted }]}>{safeTags.length}</Text>
+        </View>
       </View>
       {safeTags.length === 0 ? (
-        <Text style={[styles.empty, { color: colors.inkFaint }]}>{empty}</Text>
+        <Text style={[styles.emptyInCard, { color: colors.inkFaint }]}>{empty}</Text>
       ) : (
-        safeTags.map((tag, i) => (
-          <TagRowItem
-            key={tag.id}
-            tag={tag}
-            index={i}
-            onRemove={onRemove}
-            onOpenUrl={onOpenUrl}
-            colors={colors}
-            t={t}
-          />
-        ))
+        <View style={{ marginTop: space.xs }}>
+          {safeTags.map((tag, i) => (
+            <TagRowItem
+              key={tag.id}
+              tag={tag}
+              dotColor={dotColor}
+              isLast={i === safeTags.length - 1}
+              onRemove={onRemove}
+              onOpenUrl={onOpenUrl}
+              colors={colors}
+              t={t}
+            />
+          ))}
+        </View>
       )}
     </View>
   );
@@ -971,128 +1350,29 @@ const TagSection: React.FC<{
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   hiddenLayer: { opacity: 0 },
-  content: { paddingHorizontal: space.lg, paddingTop: space.lg },
-  topNavRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  back: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  backText: { fontFamily: fonts.sans, fontSize: 13, letterSpacing: 0.4 },
-  editBtn: {
+  directoryContent: { paddingHorizontal: space.lg, paddingTop: space.md },
+  directoryTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderWidth: 1,
-    borderRadius: 4,
+    gap: 10,
   },
-  editBtnText: { fontFamily: fonts.sans, fontSize: 12, letterSpacing: 0.4 },
-  figures: { flexDirection: 'row', alignItems: 'stretch', marginTop: space.xl },
-  figure: { flex: 1 },
-  vRule: { width: hairlineWidth, marginHorizontal: space.lg },
-  bigNumber: { fontFamily: fonts.serif, fontSize: 72, lineHeight: 78, letterSpacing: -2 },
-  figureLabel: { ...type.eyebrow, marginTop: 4 },
-  notes: { ...type.body, fontFamily: fonts.serif, fontStyle: 'italic', marginTop: space.xl },
-  budgetCard: {
-    marginTop: space.lg,
-    padding: space.md,
-    borderRadius: 6,
-    borderWidth: hairlineWidth,
+  countHeaderPill: {
+    paddingHorizontal: 11,
+    paddingVertical: 4,
+    borderRadius: radii.pill,
   },
-  budgetNumbers: { fontFamily: fonts.serif, fontSize: 15 },
-  budgetTrack: { height: 4, borderRadius: 2, marginTop: space.sm, overflow: 'hidden' },
-  budgetFill: { height: 4, borderRadius: 2 },
-  sectionRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: space.xl,
-    paddingVertical: space.lg,
-    borderTopWidth: hairlineWidth,
-    borderBottomWidth: hairlineWidth,
-  },
-  sectionHead: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: space.xl,
-    paddingBottom: space.xs,
-    borderBottomWidth: hairlineWidth,
-  },
-  count: { fontFamily: fonts.sans, fontSize: 12 },
-  action: { fontFamily: fonts.sans, fontSize: 12, letterSpacing: 0.3 },
-  sizeEdit: { flexDirection: 'row', gap: space.lg, marginTop: space.md },
-  sizeInput: { fontFamily: fonts.serif, fontSize: 18, borderBottomWidth: 1, paddingVertical: 4 },
-  sizes: { fontFamily: fonts.serif, fontSize: 16, marginTop: space.md },
-  sizeKey: { fontFamily: fonts.sans, fontSize: 10, letterSpacing: 1.2 },
-  sizeSep: { fontSize: 10 },
-  tagRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    paddingVertical: 14,
-    borderBottomWidth: hairlineWidth,
-  },
-  tagIndex: { width: 32, fontFamily: fonts.sans, fontSize: 11, letterSpacing: 1, marginTop: 4 },
-  tagTitle: { fontFamily: fonts.serif, fontSize: 17, lineHeight: 22 },
-  readMoreBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'flex-start',
-    gap: 4,
-    marginTop: 6,
-    paddingVertical: 2,
-  },
-  readMoreText: {
-    fontFamily: fonts.sans,
-    fontSize: 12,
-    letterSpacing: 0.3,
-    fontWeight: '600',
-  },
-  tagLinkRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: 6,
-  },
-  tagLinkText: {
-    fontFamily: fonts.sans,
-    fontSize: 12,
-    textDecorationLine: 'underline',
-  },
-  tagDeleteBtn: {
-    marginTop: 3,
-  },
-  empty: { ...type.meta, marginTop: space.md },
-  danger: { marginTop: space.xxl, alignSelf: 'flex-start', paddingVertical: space.sm },
-  dangerText: { fontFamily: fonts.sans, fontSize: 13, letterSpacing: 0.4 },
-  composer: {
-    paddingHorizontal: space.lg,
-    paddingTop: space.sm,
-    borderTopWidth: hairlineWidth,
-  },
-  composerTypes: { flexDirection: 'row' },
-  composerType: { marginRight: space.lg, paddingVertical: space.xs },
-  composerTypeText: { fontFamily: fonts.sans, fontSize: 12, letterSpacing: 0.4 },
-  tierLine: { height: 2, marginTop: 4, backgroundColor: 'transparent' },
-  composerRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: space.xs },
-  linkToggle: {
-    padding: 8,
-    borderRadius: 4,
-  },
-  urlInput: {
-    fontFamily: fonts.sans,
+  countHeaderText: {
+    fontFamily: fonts.sansBold,
     fontSize: 13,
-    paddingVertical: 6,
-    borderBottomWidth: hairlineWidth,
-    marginBottom: 4,
   },
-  composerInput: { flex: 1, fontFamily: fonts.serif, fontSize: 17, borderBottomWidth: 1, paddingVertical: space.xs },
-  send: { width: 34, height: 34, borderRadius: 17, justifyContent: 'center', alignItems: 'center' },
   searchWrap: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.sm,
-    paddingHorizontal: space.md,
-    paddingVertical: Platform.OS === 'ios' ? 10 : 6,
-    borderRadius: 8,
+    paddingHorizontal: 16,
+    height: 48,
+    borderRadius: radii.lg,
+    borderWidth: 1,
     marginTop: space.md,
   },
   searchInput: {
@@ -1105,111 +1385,527 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: space.sm,
-    marginTop: space.sm,
+    marginTop: space.sm + 2,
   },
   quickActionPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 20,
-    borderWidth: hairlineWidth,
+    gap: 7,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: radii.pill,
   },
   quickActionText: {
-    fontFamily: fonts.sans,
+    fontFamily: fonts.sansSemi,
     fontSize: 12,
-    fontWeight: '500',
   },
-  directoryRow: {
+  directoryCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 14,
-    borderBottomWidth: hairlineWidth,
+    padding: 14,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    marginBottom: 10,
+  },
+  rowAvatar: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rowAvatarText: {
+    fontFamily: fonts.displayBold,
+    fontSize: 16,
+  },
+  rowBody: {
+    flex: 1,
+    marginLeft: 13,
+    paddingRight: space.sm,
+  },
+  rowTitleWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  directoryName: {
+    fontFamily: fonts.display,
+    fontSize: 17,
+    lineHeight: 22,
+    flexShrink: 1,
+  },
+  directoryMeta: {
+    fontFamily: fonts.sansMedium,
+    fontSize: 12,
+    marginTop: 2,
   },
   eventBadge: {
-    fontFamily: fonts.sans,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: radii.pill,
+  },
+  eventBadgeText: {
+    fontFamily: fonts.sansSemi,
     fontSize: 10,
-    fontWeight: '600',
-    textTransform: 'uppercase',
-    letterSpacing: 0.8,
+  },
+  chevronCircle: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyDirectoryCard: {
+    marginTop: space.xl,
+    borderRadius: radii.xl,
     borderWidth: 1,
-    paddingHorizontal: 5,
-    paddingVertical: 1,
-    borderRadius: 3,
+    padding: 26,
+    alignItems: 'center',
+  },
+  emptyIconCircle: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   fabWrap: {
     position: 'absolute',
-    bottom: space.lg,
+    bottom: 18,
     right: space.lg,
   },
   fab: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.sm,
-    paddingHorizontal: space.lg,
+    paddingHorizontal: 20,
     paddingVertical: 14,
-    borderRadius: 4,
-    shadowColor: '#000',
-    shadowOpacity: 0.25,
-    shadowRadius: 2,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 4,
+    borderRadius: radii.pill,
   },
-  fabText: { fontFamily: fonts.sans, fontSize: 13, letterSpacing: 0.6 },
+  fabText: {
+    fontFamily: fonts.sansSemi,
+    fontSize: 14,
+  },
+  content: { paddingHorizontal: space.lg, paddingTop: space.md },
+  topNavRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  navPillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+  },
+  navPillText: {
+    fontFamily: fonts.sansSemi,
+    fontSize: 13,
+  },
+  editPillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: radii.pill,
+  },
+  editPillText: {
+    fontFamily: fonts.sansSemi,
+    fontSize: 13,
+  },
+  heroProfileCard: {
+    marginTop: space.md,
+    borderRadius: radii.xl,
+    borderWidth: 1,
+    padding: 20,
+  },
+  heroProfileTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  heroAvatar: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroAvatarText: {
+    fontFamily: fonts.displayBold,
+    fontSize: 22,
+  },
+  heroName: {
+    fontFamily: fonts.displayBold,
+    fontSize: 28,
+    lineHeight: 33,
+    letterSpacing: -0.4,
+  },
+  metaPillsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 8,
+  },
+  metaPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radii.pill,
+  },
+  metaPillText: {
+    fontFamily: fonts.sansSemi,
+    fontSize: 11,
+  },
+  statTilesRow: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 18,
+  },
+  statTile: {
+    flex: 1,
+    borderRadius: radii.lg,
+    padding: 16,
+    justifyContent: 'center',
+  },
+  statBigNum: {
+    fontFamily: fonts.displayBold,
+    fontSize: 38,
+    lineHeight: 42,
+    letterSpacing: -1,
+  },
+  statBigToday: {
+    fontFamily: fonts.displayBold,
+    fontSize: 28,
+    lineHeight: 34,
+  },
+  statLabel: {
+    fontFamily: fonts.sansSemi,
+    fontSize: 12,
+    marginTop: 4,
+  },
+  notesCard: {
+    marginTop: 14,
+    borderRadius: radii.lg,
+    borderLeftWidth: 4,
+    padding: 16,
+  },
+  notesText: {
+    fontFamily: fonts.displayItalic,
+    fontSize: 15,
+    lineHeight: 22,
+  },
+  sectionCard: {
+    marginTop: 14,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    padding: 18,
+  },
+  giftStatusRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  budgetSubSection: {
+    marginTop: 14,
+    paddingTop: 14,
+    borderTopWidth: 1,
+  },
+  budgetHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  budgetNumbers: {
+    fontFamily: fonts.display,
+    fontSize: 15,
+  },
+  budgetTrack: {
+    height: 8,
+    borderRadius: radii.pill,
+    marginTop: space.sm,
+    overflow: 'hidden',
+  },
+  budgetFill: {
+    height: 8,
+    borderRadius: radii.pill,
+  },
+  reminderCard: {
+    marginTop: 14,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    padding: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  reminderIconCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  smallActionPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: radii.pill,
+  },
+  smallActionText: {
+    fontFamily: fonts.sansSemi,
+    fontSize: 12,
+  },
+  sizeEditRow: {
+    flexDirection: 'row',
+    gap: space.md,
+    marginTop: space.md,
+  },
+  sizeInputLabel: {
+    fontFamily: fonts.sansSemi,
+    fontSize: 11,
+    marginBottom: 6,
+  },
+  sizeInput: {
+    fontFamily: fonts.display,
+    fontSize: 17,
+    borderWidth: 1,
+    borderRadius: radii.sm,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  sizeChipsRow: {
+    flexDirection: 'row',
+    gap: space.sm + 2,
+    marginTop: space.md,
+  },
+  sizeChip: {
+    flex: 1,
+    borderRadius: radii.md,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  sizeChipLabel: {
+    fontFamily: fonts.sansMedium,
+    fontSize: 12,
+  },
+  sizeChipValue: {
+    fontFamily: fonts.displayBold,
+    fontSize: 17,
+  },
+  tagHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  sectionHeaderDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  countPill: {
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: radii.pill,
+  },
+  countText: {
+    fontFamily: fonts.sansSemi,
+    fontSize: 12,
+  },
+  tagRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    paddingVertical: 12,
+  },
+  tagDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    marginTop: 7,
+    marginRight: 12,
+  },
+  tagTitle: {
+    fontFamily: fonts.sansMedium,
+    fontSize: 15,
+    lineHeight: 22,
+  },
+  readMoreBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 4,
+    marginTop: 6,
+    paddingVertical: 2,
+  },
+  readMoreText: {
+    fontFamily: fonts.sansSemi,
+    fontSize: 12,
+  },
+  tagLinkChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 5,
+    marginTop: 7,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radii.pill,
+  },
+  tagLinkText: {
+    fontFamily: fonts.sansMedium,
+    fontSize: 12,
+    maxWidth: 210,
+  },
+  tagDeleteBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+  },
+  emptyInCard: {
+    fontFamily: fonts.sans,
+    fontSize: 13,
+    marginTop: space.sm + 2,
+  },
   addHistoryPanel: {
     padding: space.md,
-    borderRadius: 6,
-    borderWidth: hairlineWidth,
-    marginTop: space.sm,
-    marginBottom: space.sm,
+    borderRadius: radii.md,
+    marginTop: space.md,
+    marginBottom: space.xs,
+  },
+  histFilledInput: {
+    fontFamily: fonts.sans,
+    fontSize: 14,
+    borderWidth: 1,
+    borderRadius: radii.sm,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
   },
   histYearInput: {
-    width: 60,
-    fontFamily: fonts.sans,
-    fontSize: 14,
-    borderBottomWidth: 1,
-    paddingVertical: 4,
-  },
-  histTitleInput: {
-    flex: 1,
-    fontFamily: fonts.serif,
-    fontSize: 15,
-    borderBottomWidth: 1,
-    paddingVertical: 4,
-  },
-  histPriceInput: {
-    flex: 1,
-    fontFamily: fonts.sans,
-    fontSize: 14,
-    borderBottomWidth: 1,
-    paddingVertical: 4,
+    width: 72,
+    textAlign: 'center',
   },
   histSaveBtn: {
-    paddingHorizontal: space.md,
-    paddingVertical: 8,
-    borderRadius: 4,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: radii.pill,
   },
   histSaveBtnText: {
-    fontFamily: fonts.sans,
-    fontSize: 12,
-    letterSpacing: 0.4,
+    fontFamily: fonts.sansSemi,
+    fontSize: 13,
   },
   historyRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: space.sm,
-    borderBottomWidth: hairlineWidth,
+    paddingVertical: 10,
   },
-  historyYear: {
-    fontFamily: fonts.sans,
-    fontSize: 13,
-    fontWeight: '600',
-    width: 44,
+  historyYearBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radii.pill,
+  },
+  historyYearText: {
+    fontFamily: fonts.sansBold,
+    fontSize: 12,
   },
   historyTitle: {
-    fontFamily: fonts.serif,
+    fontFamily: fonts.sansMedium,
     fontSize: 14,
+  },
+  dangerPill: {
+    marginTop: space.xl,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderRadius: radii.pill,
+  },
+  dangerText: {
+    fontFamily: fonts.sansSemi,
+    fontSize: 13,
+  },
+  composer: {
+    paddingHorizontal: space.lg,
+    paddingTop: space.sm + 2,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderTopWidth: 1,
+  },
+  composerShadowLight: {
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: -4 },
+    elevation: 6,
+  },
+  composerShadowDark: {
+    shadowOpacity: 0.32,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: -4 },
+    elevation: 8,
+  },
+  composerTypes: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: space.sm,
+  },
+  composerTypePill: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: radii.pill,
+  },
+  composerTypeText: {
+    fontFamily: fonts.sansMedium,
+    fontSize: 12,
+  },
+  urlInput: {
+    fontFamily: fonts.sans,
+    fontSize: 13,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    marginBottom: space.xs + 2,
+  },
+  composerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    paddingVertical: space.xs,
+  },
+  linkToggle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  composerInput: {
+    flex: 1,
+    fontFamily: fonts.sans,
+    fontSize: 15,
+    borderRadius: radii.lg,
+    paddingHorizontal: 14,
+    paddingVertical: Platform.OS === 'ios' ? 10 : 8,
+  },
+  send: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
 });

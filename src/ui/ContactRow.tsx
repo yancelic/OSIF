@@ -1,7 +1,7 @@
 import React, { useCallback } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { GiftStatusSwitch } from './GiftStatusSwitch';
-import { fonts, hairlineWidth, space, type } from './theme';
+import { fonts, getCardShadow, radii, space } from './theme';
 import { GiftStatus } from '../types/index';
 import { usePreferences } from '../context/AppContext';
 import { haptic } from './haptics';
@@ -37,7 +37,7 @@ interface Props {
   onCycleStatus: (id: string) => void;
 }
 
-/** Kartsız satır: büyük serif sayaç, isim, hairline alt ayraç, sağda mekanik anahtar. */
+/** Yumuşak bulut kart: renk kodlu geri sayım rozeti, Quicksand isim, sağda 3 duraklı anahtar. */
 export const ContactRow: React.FC<Props> = React.memo(({
   id,
   name,
@@ -48,9 +48,9 @@ export const ContactRow: React.FC<Props> = React.memo(({
   onOpen,
   onCycleStatus,
 }) => {
-  const { colors, language, t } = usePreferences();
+  const { colors, themeMode, language, t } = usePreferences();
 
-  const imminent = daysRemaining <= 7;
+  const imminent = daysRemaining > 0 && daysRemaining <= 7;
   const today = daysRemaining === 0;
 
   const handleOpen = useCallback(() => {
@@ -62,31 +62,70 @@ export const ContactRow: React.FC<Props> = React.memo(({
     onCycleStatus(id);
   }, [id, onCycleStatus]);
 
+  const badgeBg = today
+    ? colors.mint
+    : imminent
+      ? colors.surfaceBlush
+      : colors.surfaceMint;
+
+  const badgeNumColor = today
+    ? colors.onMint
+    : imminent
+      ? colors.accent
+      : colors.ink;
+
+  const badgeUnitColor = today
+    ? colors.onMint
+    : imminent
+      ? colors.accent
+      : colors.inkMuted;
+
+  const unitLabel = t('dayUnit').toLowerCase();
+
   return (
-    <View style={[styles.row, { borderBottomColor: colors.hairline }]}>
+    <View
+      style={[
+        styles.card,
+        {
+          backgroundColor: colors.surface,
+          borderColor: colors.hairline,
+        },
+        getCardShadow(colors, themeMode),
+      ]}
+    >
       <Pressable
         onPress={handleOpen}
         unstable_pressDelay={50}
-        style={({ pressed }) => [styles.main, pressed && { opacity: 0.65 }]}
+        style={({ pressed }) => [styles.main, pressed && { opacity: 0.72 }]}
         accessibilityRole="button"
       >
-        <View style={styles.counter}>
+        <View style={[styles.squircle, { backgroundColor: badgeBg }]}>
           {today ? (
-            <Text style={[styles.today, { color: colors.accent }]}>{t('today')}</Text>
+            <Text style={[styles.todayText, { color: colors.onMint }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+              {t('today')}
+            </Text>
           ) : (
             <>
-              <Text style={[type.numeral, { color: colors.ink }, imminent && { color: colors.accent }]}>{daysRemaining}</Text>
-              <Text style={[styles.unit, { color: colors.inkFaint }]}>{t('dayUnit')}</Text>
+              <Text style={[styles.countNum, { color: badgeNumColor }]}>{daysRemaining}</Text>
+              <Text style={[styles.countUnit, { color: badgeUnitColor }]}>{unitLabel}</Text>
             </>
           )}
         </View>
+
         <View style={styles.body}>
-          <Text style={[type.title, { color: colors.ink }]} numberOfLines={1}>{name}</Text>
-          <Text style={[type.meta, { marginTop: 2, color: colors.inkMuted }]} numberOfLines={1}>
-            {formatEventDate(eventDate, language)}
-            <Text style={{ color: colors.inkFaint }}>{'   ·   '}</Text>
-            {tier}
+          <Text style={[styles.name, { color: colors.ink }]} numberOfLines={1}>
+            {name}
           </Text>
+          <View style={styles.metaRow}>
+            <Text style={[styles.dateText, { color: colors.inkMuted }]} numberOfLines={1}>
+              {formatEventDate(eventDate, language)}
+            </Text>
+            <View style={[styles.tierChip, { backgroundColor: colors.surfaceSoft }]}>
+              <Text style={[styles.tierText, { color: colors.inkMuted }]} numberOfLines={1}>
+                {tier}
+              </Text>
+            </View>
+          </View>
         </View>
       </Pressable>
       <GiftStatusSwitch status={giftStatus} onCycle={handleCycle} />
@@ -95,15 +134,73 @@ export const ContactRow: React.FC<Props> = React.memo(({
 });
 
 const styles = StyleSheet.create({
-  row: {
+  card: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: space.lg,
-    borderBottomWidth: hairlineWidth,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    padding: 15,
+    marginBottom: 12,
   },
-  main: { flex: 1, flexDirection: 'row', alignItems: 'center', paddingRight: space.md },
-  counter: { width: 72, justifyContent: 'center' },
-  unit: { fontFamily: fonts.sans, fontSize: 10, letterSpacing: 1.4, textTransform: 'uppercase', marginTop: 2 },
-  today: { fontFamily: fonts.serif, fontSize: 20, fontStyle: 'italic' },
-  body: { flex: 1 },
+  main: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingRight: space.sm,
+  },
+  squircle: {
+    width: 56,
+    height: 56,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  todayText: {
+    fontFamily: fonts.displayBold,
+    fontSize: 13,
+    textAlign: 'center',
+  },
+  countNum: {
+    fontFamily: fonts.displayBold,
+    fontSize: 22,
+    lineHeight: 24,
+    letterSpacing: -0.4,
+  },
+  countUnit: {
+    fontFamily: fonts.sansSemi,
+    fontSize: 10,
+    lineHeight: 12,
+    marginTop: 1,
+  },
+  body: {
+    flex: 1,
+    marginLeft: 14,
+  },
+  name: {
+    fontFamily: fonts.display,
+    fontSize: 18,
+    lineHeight: 23,
+    letterSpacing: -0.2,
+  },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 4,
+  },
+  dateText: {
+    fontFamily: fonts.sansMedium,
+    fontSize: 13,
+  },
+  tierChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: radii.pill,
+  },
+  tierText: {
+    fontFamily: fonts.sansSemi,
+    fontSize: 11,
+  },
 });

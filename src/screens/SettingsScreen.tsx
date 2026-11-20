@@ -19,8 +19,16 @@ import {
   usePreferences,
 } from '../context/AppContext';
 import { PressableScale } from '../ui/PressableScale';
+import { SoftAura } from '../ui/SoftAura';
 import { haptic } from '../ui/haptics';
-import { fonts, hairlineWidth, space, type } from '../ui/theme';
+import {
+  fonts,
+  getCardShadow,
+  palette,
+  radii,
+  space,
+  type,
+} from '../ui/theme';
 import { formatShortDateTime, getGiftStatusLabel } from '../ui/labels';
 import { getZodiacName } from '../utils/astrology';
 import { pinOSIFWidget } from '../widgets/widgetTaskHandler';
@@ -67,6 +75,8 @@ export const SettingsScreen: React.FC = React.memo(() => {
     resyncAllNotifications,
     refreshNotificationDiagnostics,
   } = useNotifications();
+  const isDark = themeMode === 'dark';
+  const cardShadow = useMemo(() => getCardShadow(colors, themeMode), [colors, themeMode]);
 
   const [importModalVisible, setImportModalVisible] = useState(false);
   const [calendarModalVisible, setCalendarModalVisible] = useState(false);
@@ -209,20 +219,24 @@ export const SettingsScreen: React.FC = React.memo(() => {
   };
 
   // 12 aylık dağılım
-  const monthDistribution = useMemo(() => {
+  const { monthDistribution, peakCount } = useMemo(() => {
     const counts = new Array(12).fill(0);
     contacts.forEach((c) => {
       if (c.birth_month >= 1 && c.birth_month <= 12) {
         counts[c.birth_month - 1] += 1;
       }
     });
-    const max = Math.max(...counts, 1);
+    const peak = Math.max(...counts, 0);
+    const max = Math.max(peak, 1);
     const monthLabels = language === 'en' ? MONTH_NAMES_EN : MONTH_NAMES_TR;
-    return counts.map((count, index) => ({
-      name: monthLabels[index],
-      count,
-      ratio: count / max,
-    }));
+    return {
+      peakCount: peak,
+      monthDistribution: counts.map((count, index) => ({
+        name: monthLabels[index],
+        count,
+        ratio: count / max,
+      })),
+    };
   }, [contacts, language]);
 
   // Burç dağılımı
@@ -299,10 +313,21 @@ export const SettingsScreen: React.FC = React.memo(() => {
     }
   };
 
+  const primaryBtnBg = isDark ? colors.mint : colors.accent;
+  const primaryBtnFg = isDark ? colors.onMint : colors.onAccent;
+
   return (
     <SafeAreaView style={[styles.screen, { backgroundColor: colors.canvas }]} edges={['top', 'left', 'right']}>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <Text style={[type.eyebrow, { color: colors.inkMuted }]}>{t('configurationEyebrow')}</Text>
+      <SoftAura />
+      <ScrollView
+        contentContainerStyle={[styles.content, { paddingBottom: 112 }]}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={[styles.eyebrowPill, { backgroundColor: colors.surfaceMint }]}>
+          <Text style={[styles.eyebrowPillText, { color: isDark ? colors.mint : colors.ink }]}>
+            {t('configurationEyebrow')}
+          </Text>
+        </View>
         <PressableScale
           inScrollView
           onLongPress={async () => {
@@ -329,7 +354,7 @@ export const SettingsScreen: React.FC = React.memo(() => {
 
         {/* 1. Tema & Görünüm */}
         <View style={styles.section}>
-          <Text style={[type.eyebrow, { color: colors.inkMuted }]}>{t('appearance')}</Text>
+          <Text style={[type.eyebrow, { color: colors.ink }]}>{t('appearance')}</Text>
           <View style={[styles.themeRow, { marginTop: space.md }]}>
             <PressableScale
               inScrollView
@@ -340,15 +365,24 @@ export const SettingsScreen: React.FC = React.memo(() => {
               style={[
                 styles.themeCard,
                 {
-                  backgroundColor: '#F2ECE1',
-                  borderColor: themeMode === 'light' ? colors.accent : colors.hairline,
+                  backgroundColor: '#F4FDFB',
+                  borderColor: themeMode === 'light' ? colors.accent : 'rgba(74, 5, 28, 0.12)',
                 },
+                cardShadow,
               ]}
             >
-              <Text style={[styles.themeCardTitle, { color: '#1E1B17' }]}>{t('themeWarmPaper')}</Text>
-              <Text style={[styles.themeCardMeta, { color: '#6E655A' }]}>{t('themeWarmPaperSub')}</Text>
+              <View style={styles.swatchRow}>
+                <View style={[styles.swatchDot, { backgroundColor: palette.frozenWater }]} />
+                <View style={[styles.swatchDot, { backgroundColor: palette.blushPop }]} />
+                <View style={[styles.swatchDot, { backgroundColor: palette.tropicalMint }]} />
+                <View style={[styles.swatchDot, { backgroundColor: palette.darkRaspberry }]} />
+              </View>
+              <Text style={[styles.themeCardTitle, { color: '#4A051C' }]}>{t('themeWarmPaper')}</Text>
+              <Text style={[styles.themeCardMeta, { color: '#7C4B60' }]}>{t('themeWarmPaperSub')}</Text>
               {themeMode === 'light' && (
-                <View style={[styles.activeDot, { backgroundColor: colors.accent }]} />
+                <View style={styles.activeCheckBadge}>
+                  <Feather name="check" size={12} color={palette.nightBordeaux} />
+                </View>
               )}
             </PressableScale>
 
@@ -361,25 +395,32 @@ export const SettingsScreen: React.FC = React.memo(() => {
               style={[
                 styles.themeCard,
                 {
-                  backgroundColor: '#161412',
-                  borderColor: themeMode === 'dark' ? colors.accent : colors.hairline,
+                  backgroundColor: '#26030F',
+                  borderColor: themeMode === 'dark' ? colors.mint : 'rgba(250, 178, 234, 0.2)',
                 },
+                cardShadow,
               ]}
             >
-              <Text style={[styles.themeCardTitle, { color: '#EDE7DC' }]}>{t('themeMidnight')}</Text>
-              <Text style={[styles.themeCardMeta, { color: '#A09789' }]}>{t('themeMidnightSub')}</Text>
+              <View style={styles.swatchRow}>
+                <View style={[styles.swatchDot, { backgroundColor: palette.nightBordeaux }]} />
+                <View style={[styles.swatchDot, { backgroundColor: palette.darkRaspberry }]} />
+                <View style={[styles.swatchDot, { backgroundColor: palette.blushPop }]} />
+                <View style={[styles.swatchDot, { backgroundColor: palette.tropicalMint }]} />
+              </View>
+              <Text style={[styles.themeCardTitle, { color: '#F0FFFC' }]}>{t('themeMidnight')}</Text>
+              <Text style={[styles.themeCardMeta, { color: '#E9B9DE' }]}>{t('themeMidnightSub')}</Text>
               {themeMode === 'dark' && (
-                <View style={[styles.activeDot, { backgroundColor: colors.accent }]} />
+                <View style={styles.activeCheckBadge}>
+                  <Feather name="check" size={12} color={palette.nightBordeaux} />
+                </View>
               )}
             </PressableScale>
           </View>
         </View>
 
         {/* 2. Dil Seçeneği */}
-        <View style={[styles.section, { borderTopWidth: hairlineWidth, borderTopColor: colors.hairline }]}>
-          <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
-            {t('language')}
-          </Text>
+        <View style={styles.section}>
+          <Text style={[type.eyebrow, { color: colors.ink }]}>{t('language')}</Text>
           <View style={[styles.themeRow, { marginTop: space.md }]}>
             <PressableScale
               inScrollView
@@ -390,15 +431,21 @@ export const SettingsScreen: React.FC = React.memo(() => {
               style={[
                 styles.themeCard,
                 {
-                  backgroundColor: colors.bone,
-                  borderColor: language === 'tr' ? colors.accent : colors.hairline,
+                  backgroundColor: colors.surface,
+                  borderColor:
+                    language === 'tr'
+                      ? (isDark ? colors.mint : colors.accent)
+                      : colors.hairline,
                 },
+                cardShadow,
               ]}
             >
               <Text style={[styles.themeCardTitle, { color: colors.ink }]}>{t('langTurkish')}</Text>
               <Text style={[styles.themeCardMeta, { color: colors.inkMuted }]}>{t('langTurkishSub')}</Text>
               {language === 'tr' && (
-                <View style={[styles.activeDot, { backgroundColor: colors.accent }]} />
+                <View style={styles.activeCheckBadge}>
+                  <Feather name="check" size={12} color={palette.nightBordeaux} />
+                </View>
               )}
             </PressableScale>
 
@@ -411,38 +458,50 @@ export const SettingsScreen: React.FC = React.memo(() => {
               style={[
                 styles.themeCard,
                 {
-                  backgroundColor: colors.bone,
-                  borderColor: language === 'en' ? colors.accent : colors.hairline,
+                  backgroundColor: colors.surface,
+                  borderColor:
+                    language === 'en'
+                      ? (isDark ? colors.mint : colors.accent)
+                      : colors.hairline,
                 },
+                cardShadow,
               ]}
             >
               <Text style={[styles.themeCardTitle, { color: colors.ink }]}>{t('langEnglish')}</Text>
               <Text style={[styles.themeCardMeta, { color: colors.inkMuted }]}>{t('langEnglishSub')}</Text>
               {language === 'en' && (
-                <View style={[styles.activeDot, { backgroundColor: colors.accent }]} />
+                <View style={styles.activeCheckBadge}>
+                  <Feather name="check" size={12} color={palette.nightBordeaux} />
+                </View>
               )}
             </PressableScale>
           </View>
         </View>
 
         {/* 3. Bildirimler ve Alarm Güvenilirliği */}
-        <View style={[styles.section, { borderTopWidth: hairlineWidth, borderTopColor: colors.hairline }]}>
+        <View style={styles.section}>
           <View style={styles.notifHeaderRow}>
-            <Text style={[type.eyebrow, { color: colors.inkMuted, flex: 1, flexShrink: 1 }]}>
+            <Text style={[type.eyebrow, { color: colors.ink, flex: 1, flexShrink: 1 }]}>
               {language === 'en' ? 'Notifications & Alarm Reliability' : 'Bildirimler ve Alarm Güvenilirliği'}
             </Text>
-            <View style={[styles.enginePill, { backgroundColor: colors.bone, borderColor: colors.hairline }]}>
+            <View style={[styles.enginePill, { backgroundColor: colors.surfaceBlush }]}>
               <Text style={[styles.enginePillText, { color: colors.accent }]}>
                 {notificationDiagnostics.engineName === 'osif-native-alarm'
                   ? 'OSIF Native Alarm'
                   : notificationDiagnostics.engineName === 'expo-notifications'
-                  ? 'Expo Notifications'
-                  : (language === 'en' ? 'Simulation' : 'Simülasyon')}
+                    ? 'Expo Notifications'
+                    : (language === 'en' ? 'Simulation' : 'Simülasyon')}
               </Text>
             </View>
           </View>
 
-          <View style={[styles.diagCard, { backgroundColor: colors.bone, borderColor: colors.hairline }]}>
+          <View
+            style={[
+              styles.groupCard,
+              { backgroundColor: colors.surface, borderColor: colors.hairline },
+              cardShadow,
+            ]}
+          >
             <Pressable
               onPress={handleNotificationPermissionPress}
               unstable_pressDelay={50}
@@ -462,21 +521,33 @@ export const SettingsScreen: React.FC = React.memo(() => {
                     : (language === 'en' ? 'Disabled — tap to enable' : 'Kapalı — izin vermek için dokun')}
                 </Text>
               </View>
-              <Text
+              <View
                 style={[
-                  styles.diagBadge,
+                  styles.diagBadgePill,
                   {
-                    color:
+                    backgroundColor:
                       notificationDiagnostics.permissionStatus === 'granted'
-                        ? '#15803D'
-                        : colors.accent,
+                        ? colors.mint
+                        : colors.surfaceBlush,
                   },
                 ]}
               >
-                {notificationDiagnostics.permissionStatus === 'granted'
-                  ? (language === 'en' ? 'OK' : 'Açık')
-                  : (language === 'en' ? 'Fix' : 'Kapalı')}
-              </Text>
+                <Text
+                  style={[
+                    styles.diagBadgeText,
+                    {
+                      color:
+                        notificationDiagnostics.permissionStatus === 'granted'
+                          ? colors.onMint
+                          : colors.accent,
+                    },
+                  ]}
+                >
+                  {notificationDiagnostics.permissionStatus === 'granted'
+                    ? (language === 'en' ? 'OK' : 'Açık')
+                    : (language === 'en' ? 'Fix' : 'Kapalı')}
+                </Text>
+              </View>
             </Pressable>
 
             {Platform.OS === 'android' && notificationDiagnostics.native && (
@@ -504,20 +575,31 @@ export const SettingsScreen: React.FC = React.memo(() => {
                         : (language === 'en' ? 'Required for exact firing — tap to allow' : 'Tam saatinde çalması için gerekli — dokun')}
                     </Text>
                   </View>
-                  <Text
+                  <View
                     style={[
-                      styles.diagBadge,
+                      styles.diagBadgePill,
                       {
-                        color: notificationDiagnostics.native.canScheduleExactAlarms
-                          ? '#15803D'
-                          : colors.accent,
+                        backgroundColor: notificationDiagnostics.native.canScheduleExactAlarms
+                          ? colors.mint
+                          : colors.surfaceBlush,
                       },
                     ]}
                   >
-                    {notificationDiagnostics.native.canScheduleExactAlarms
-                      ? (language === 'en' ? 'OK' : 'Açık')
-                      : (language === 'en' ? 'Required' : 'Gerekli')}
-                  </Text>
+                    <Text
+                      style={[
+                        styles.diagBadgeText,
+                        {
+                          color: notificationDiagnostics.native.canScheduleExactAlarms
+                            ? colors.onMint
+                            : colors.accent,
+                        },
+                      ]}
+                    >
+                      {notificationDiagnostics.native.canScheduleExactAlarms
+                        ? (language === 'en' ? 'OK' : 'Açık')
+                        : (language === 'en' ? 'Required' : 'Gerekli')}
+                    </Text>
+                  </View>
                 </Pressable>
 
                 <Pressable
@@ -543,20 +625,31 @@ export const SettingsScreen: React.FC = React.memo(() => {
                         : (language === 'en' ? 'Restricted — tap to set Unrestricted' : 'Kısıtlı — "Kısıtlama yok" seçmek için dokun')}
                     </Text>
                   </View>
-                  <Text
+                  <View
                     style={[
-                      styles.diagBadge,
+                      styles.diagBadgePill,
                       {
-                        color: notificationDiagnostics.native.isIgnoringBatteryOptimizations
-                          ? '#15803D'
-                          : colors.accent,
+                        backgroundColor: notificationDiagnostics.native.isIgnoringBatteryOptimizations
+                          ? colors.mint
+                          : colors.surfaceBlush,
                       },
                     ]}
                   >
-                    {notificationDiagnostics.native.isIgnoringBatteryOptimizations
-                      ? (language === 'en' ? 'Free' : 'Serbest')
-                      : (language === 'en' ? 'Restricted' : 'Kısıtlı')}
-                  </Text>
+                    <Text
+                      style={[
+                        styles.diagBadgeText,
+                        {
+                          color: notificationDiagnostics.native.isIgnoringBatteryOptimizations
+                            ? colors.onMint
+                            : colors.accent,
+                        },
+                      ]}
+                    >
+                      {notificationDiagnostics.native.isIgnoringBatteryOptimizations
+                        ? (language === 'en' ? 'Free' : 'Serbest')
+                        : (language === 'en' ? 'Restricted' : 'Kısıtlı')}
+                    </Text>
+                  </View>
                 </Pressable>
               </>
             )}
@@ -572,18 +665,25 @@ export const SettingsScreen: React.FC = React.memo(() => {
                     : (language === 'en' ? 'No upcoming alarms queued yet' : 'Henüz bekleyen alarm yok')}
                 </Text>
               </View>
-              <Text style={[styles.diagBadge, { color: colors.ink }]}>
-                {notificationDiagnostics.native?.nativeAlarmCount ?? pendingNotifications.length}
-              </Text>
+              <View style={[styles.diagBadgePill, { backgroundColor: colors.surfaceSoft }]}>
+                <Text style={[styles.diagBadgeText, { color: colors.ink }]}>
+                  {notificationDiagnostics.native?.nativeAlarmCount ?? pendingNotifications.length}
+                </Text>
+              </View>
             </View>
           </View>
 
           {Platform.OS === 'android' &&
             (notificationDiagnostics.native?.isXiaomiFamily ||
               notificationDiagnostics.native?.isIgnoringBatteryOptimizations === false) && (
-              <View style={[styles.oemCard, { backgroundColor: colors.canvas, borderColor: colors.accent }]}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <Feather name="alert-triangle" size={15} color={colors.accent} />
+              <View
+                style={[
+                  styles.oemCard,
+                  { backgroundColor: colors.surfaceBlush, borderColor: colors.blush },
+                ]}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Feather name="alert-triangle" size={16} color={colors.accent} />
                   <Text style={[styles.oemTitle, { color: colors.ink, flex: 1 }]}>
                     {notificationDiagnostics.native?.isXiaomiFamily
                       ? (language === 'en'
@@ -611,7 +711,7 @@ export const SettingsScreen: React.FC = React.memo(() => {
                       await openBatteryOptimizationSettingsAsync();
                       setTimeout(() => refreshNotificationDiagnostics(), 600);
                     }}
-                    style={[styles.oemBtn, { backgroundColor: colors.bone, borderColor: colors.hairline }]}
+                    style={[styles.oemBtn, { backgroundColor: colors.surface }]}
                   >
                     <Text style={[styles.oemBtnText, { color: colors.ink }]}>
                       {language === 'en' ? 'Battery: Unrestricted' : 'Pil Kısıtlamasını Kaldır'}
@@ -624,7 +724,7 @@ export const SettingsScreen: React.FC = React.memo(() => {
                         haptic('light');
                         await openXiaomiAutostartSettingsAsync();
                       }}
-                      style={[styles.oemBtn, { backgroundColor: colors.bone, borderColor: colors.hairline }]}
+                      style={[styles.oemBtn, { backgroundColor: colors.surface }]}
                     >
                       <Text style={[styles.oemBtnText, { color: colors.accent }]}>
                         {language === 'en' ? 'Open Autostart' : 'Otomatik Başlatmayı Aç'}
@@ -639,10 +739,14 @@ export const SettingsScreen: React.FC = React.memo(() => {
             inScrollView
             onPress={handleRealAlarmTest}
             disabled={isTestingAlarm}
-            style={[styles.addWidgetBtn, { backgroundColor: colors.ink, marginTop: space.md }]}
+            style={[
+              styles.pillPrimaryBtn,
+              { backgroundColor: primaryBtnBg, marginTop: space.md },
+              cardShadow,
+            ]}
           >
-            <Feather name="bell" size={16} color={colors.canvas} />
-            <Text style={[styles.addWidgetBtnText, { color: colors.canvas }]}>
+            <Feather name="bell" size={16} color={primaryBtnFg} />
+            <Text style={[styles.pillPrimaryBtnText, { color: primaryBtnFg }]}>
               {isTestingAlarm
                 ? (language === 'en' ? 'Scheduling...' : 'Kuruluyor...')
                 : (language === 'en'
@@ -656,24 +760,30 @@ export const SettingsScreen: React.FC = React.memo(() => {
             disabled={isSyncingAlarms}
             unstable_pressDelay={50}
             style={({ pressed }) => [
-              styles.actionRow,
-              { borderBottomColor: colors.hairline, marginTop: space.sm },
+              styles.resyncCard,
+              { backgroundColor: colors.surface, borderColor: colors.hairline },
+              cardShadow,
               pressed && { opacity: 0.65 },
             ]}
           >
-            <View style={{ flex: 1, paddingRight: space.md }}>
+            <View style={[styles.actionIconCircle, { backgroundColor: colors.surfaceMint }]}>
+              <Feather name="refresh-cw" size={16} color={isDark ? colors.mint : colors.ink} />
+            </View>
+            <View style={{ flex: 1, paddingRight: space.sm }}>
               <Text style={[styles.actionTitle, { color: colors.ink }]}>
                 {isSyncingAlarms
                   ? (language === 'en' ? 'Syncing alarms...' : 'Alarmlar senkronize ediliyor...')
                   : (language === 'en' ? 'Resync All Alarms' : 'Alarmları Yeniden Senkronize Et')}
               </Text>
-              <Text style={[type.meta, { color: colors.inkFaint, fontSize: 12 }]}>
+              <Text style={[type.meta, { color: colors.inkMuted, fontSize: 12 }]}>
                 {language === 'en'
                   ? 'Rebuilds all contact reminders on system AlarmManager'
                   : 'Tüm kişi hatırlatmalarını sistem AlarmManager üzerine yeniden yazar'}
               </Text>
             </View>
-            <Feather name="refresh-cw" size={16} color={colors.ink} />
+            <View style={[styles.chevronCircle, { backgroundColor: colors.surfaceSoft }]}>
+              <Feather name="chevron-right" size={15} color={colors.inkMuted} />
+            </View>
           </Pressable>
 
           {notificationDiagnostics.lastError ? (
@@ -684,157 +794,228 @@ export const SettingsScreen: React.FC = React.memo(() => {
         </View>
 
         {/* 4. Veri Yedekleme & Geri Yükleme */}
-        <View style={[styles.section, { borderTopWidth: hairlineWidth, borderTopColor: colors.hairline }]}>
-          <Text style={[type.eyebrow, { color: colors.inkMuted }]}>{t('dataManagement')}</Text>
-          <Text style={[type.meta, { color: colors.inkMuted, marginTop: space.xs }]}>
+        <View style={styles.section}>
+          <Text style={[type.eyebrow, { color: colors.ink }]}>{t('dataManagement')}</Text>
+          <Text style={[type.meta, { color: colors.inkMuted, marginTop: 4 }]}>
             {language === 'en'
               ? 'JSON backup and cross-device data transfer support.'
               : 'Cihazlar arası veri transferi ve güvenli yedekleme için JSON desteği.'}
           </Text>
 
-          <Pressable
-            onPress={handleExport}
-            unstable_pressDelay={50}
-            style={({ pressed }) => [
-              styles.actionRow,
-              { borderBottomColor: colors.hairline },
-              pressed && { opacity: 0.65 },
+          <View
+            style={[
+              styles.groupCard,
+              { backgroundColor: colors.surface, borderColor: colors.hairline },
+              cardShadow,
             ]}
           >
-            <View style={{ flex: 1, paddingRight: space.md }}>
-              <Text style={[styles.actionTitle, { color: colors.ink }]}>{t('exportJson')}</Text>
-              <Text style={[type.meta, { color: colors.inkFaint, fontSize: 12 }]}>
-                {language === 'en'
-                  ? 'Share all contacts, tags and gift history'
-                  : 'Tüm kişileri, etiketleri ve geçmişi paylaşın'}
-              </Text>
-            </View>
-            <Feather name="share" size={18} color={colors.ink} />
-          </Pressable>
+            <Pressable
+              onPress={handleExport}
+              unstable_pressDelay={50}
+              style={({ pressed }) => [
+                styles.actionRow,
+                { borderBottomColor: colors.hairline },
+                pressed && { opacity: 0.65 },
+              ]}
+            >
+              <View style={[styles.actionIconCircle, { backgroundColor: colors.surfaceMint }]}>
+                <Feather name="share" size={16} color={isDark ? colors.mint : colors.ink} />
+              </View>
+              <View style={{ flex: 1, paddingRight: space.sm }}>
+                <Text style={[styles.actionTitle, { color: colors.ink }]}>{t('exportJson')}</Text>
+                <Text style={[type.meta, { color: colors.inkMuted, fontSize: 12 }]}>
+                  {language === 'en'
+                    ? 'Share all contacts, tags and gift history'
+                    : 'Tüm kişileri, etiketleri ve geçmişi paylaşın'}
+                </Text>
+              </View>
+              <View style={[styles.chevronCircle, { backgroundColor: colors.surfaceSoft }]}>
+                <Feather name="chevron-right" size={15} color={colors.inkMuted} />
+              </View>
+            </Pressable>
 
-          <Pressable
-            onPress={() => {
-              haptic('light');
-              setImportModalVisible(true);
-            }}
-            unstable_pressDelay={50}
-            style={({ pressed }) => [
-              styles.actionRow,
-              { borderBottomColor: colors.hairline },
-              pressed && { opacity: 0.65 },
-            ]}
-          >
-            <View style={{ flex: 1, paddingRight: space.md }}>
-              <Text style={[styles.actionTitle, { color: colors.ink }]}>{t('importJson')}</Text>
-              <Text style={[type.meta, { color: colors.inkFaint, fontSize: 12 }]}>
-                {language === 'en'
-                  ? 'Restore previously exported JSON backup'
-                  : 'Daha önce alınan JSON yedeğini yükleyin'}
-              </Text>
-            </View>
-            <Feather name="download" size={18} color={colors.ink} />
-          </Pressable>
+            <Pressable
+              onPress={() => {
+                haptic('light');
+                setImportModalVisible(true);
+              }}
+              unstable_pressDelay={50}
+              style={({ pressed }) => [
+                styles.actionRow,
+                { borderBottomColor: colors.hairline },
+                pressed && { opacity: 0.65 },
+              ]}
+            >
+              <View style={[styles.actionIconCircle, { backgroundColor: colors.surfaceSoft }]}>
+                <Feather name="download" size={16} color={colors.ink} />
+              </View>
+              <View style={{ flex: 1, paddingRight: space.sm }}>
+                <Text style={[styles.actionTitle, { color: colors.ink }]}>{t('importJson')}</Text>
+                <Text style={[type.meta, { color: colors.inkMuted, fontSize: 12 }]}>
+                  {language === 'en'
+                    ? 'Restore previously exported JSON backup'
+                    : 'Daha önce alınan JSON yedeğini yükleyin'}
+                </Text>
+              </View>
+              <View style={[styles.chevronCircle, { backgroundColor: colors.surfaceSoft }]}>
+                <Feather name="chevron-right" size={15} color={colors.inkMuted} />
+              </View>
+            </Pressable>
 
-          <Pressable
-            onPress={() => {
-              haptic('light');
-              setCalendarModalVisible(true);
-            }}
-            unstable_pressDelay={50}
-            style={({ pressed }) => [
-              styles.actionRow,
-              { borderBottomColor: colors.hairline },
-              pressed && { opacity: 0.65 },
-            ]}
-          >
-            <View style={{ flex: 1, paddingRight: space.md }}>
-              <Text style={[styles.actionTitle, { color: colors.ink }]}>{t('importCalendar')}</Text>
-              <Text style={[type.meta, { color: colors.inkFaint, fontSize: 12 }]}>
-                {t('importCalendarDesc')}
-              </Text>
-            </View>
-            <Feather name="calendar" size={18} color={colors.accent} />
-          </Pressable>
+            <Pressable
+              onPress={() => {
+                haptic('light');
+                setCalendarModalVisible(true);
+              }}
+              unstable_pressDelay={50}
+              style={({ pressed }) => [
+                styles.actionRow,
+                { borderBottomColor: colors.hairline },
+                pressed && { opacity: 0.65 },
+              ]}
+            >
+              <View style={[styles.actionIconCircle, { backgroundColor: colors.surfaceMint }]}>
+                <Feather name="calendar" size={16} color={isDark ? colors.mint : colors.ink} />
+              </View>
+              <View style={{ flex: 1, paddingRight: space.sm }}>
+                <Text style={[styles.actionTitle, { color: colors.ink }]}>{t('importCalendar')}</Text>
+                <Text style={[type.meta, { color: colors.inkMuted, fontSize: 12 }]}>
+                  {t('importCalendarDesc')}
+                </Text>
+              </View>
+              <View style={[styles.chevronCircle, { backgroundColor: colors.surfaceSoft }]}>
+                <Feather name="chevron-right" size={15} color={colors.inkMuted} />
+              </View>
+            </Pressable>
 
-          <Pressable
-            onPress={() => {
-              haptic('light');
-              setCatalogModalVisible(true);
-            }}
-            unstable_pressDelay={50}
-            style={({ pressed }) => [
-              styles.actionRow,
-              { borderBottomColor: colors.hairline },
-              pressed && { opacity: 0.65 },
-            ]}
-          >
-            <View style={{ flex: 1, paddingRight: space.md }}>
-              <Text style={[styles.actionTitle, { color: colors.ink }]}>{t('culturalCatalog')}</Text>
-              <Text style={[type.meta, { color: colors.inkFaint, fontSize: 12 }]}>
-                {t('culturalCatalogDesc')}
-              </Text>
-            </View>
-            <Feather name="gift" size={18} color={colors.accent} />
-          </Pressable>
+            <Pressable
+              onPress={() => {
+                haptic('light');
+                setCatalogModalVisible(true);
+              }}
+              unstable_pressDelay={50}
+              style={({ pressed }) => [
+                styles.actionRow,
+                { borderBottomWidth: 0 },
+                pressed && { opacity: 0.65 },
+              ]}
+            >
+              <View style={[styles.actionIconCircle, { backgroundColor: colors.surfaceBlush }]}>
+                <Feather name="gift" size={16} color={colors.accent} />
+              </View>
+              <View style={{ flex: 1, paddingRight: space.sm }}>
+                <Text style={[styles.actionTitle, { color: colors.ink }]}>{t('culturalCatalog')}</Text>
+                <Text style={[type.meta, { color: colors.inkMuted, fontSize: 12 }]}>
+                  {t('culturalCatalogDesc')}
+                </Text>
+              </View>
+              <View style={[styles.chevronCircle, { backgroundColor: colors.surfaceSoft }]}>
+                <Feather name="chevron-right" size={15} color={colors.inkMuted} />
+              </View>
+            </Pressable>
+          </View>
         </View>
 
-        {/* 3. Yıllık Doğum Günü Dağılım Matrisi */}
-        <View style={[styles.section, { borderTopWidth: hairlineWidth, borderTopColor: colors.hairline }]}>
-          <Text style={[type.eyebrow, { color: colors.inkMuted }]}>{t('distribution')}</Text>
-          <Text style={[type.meta, { color: colors.inkMuted, marginTop: space.xs, marginBottom: space.md }]}>
+        {/* 5. Yıllık Doğum Günü Dağılım Matrisi */}
+        <View style={styles.section}>
+          <Text style={[type.eyebrow, { color: colors.ink }]}>{t('distribution')}</Text>
+          <Text style={[type.meta, { color: colors.inkMuted, marginTop: 4 }]}>
             {language === 'en' ? 'Density of registered contacts by month' : 'Aylara göre kayıtlı kişi yoğunluğu'}
           </Text>
 
-          <View style={styles.histogram}>
-            {monthDistribution.map((m) => (
-              <View key={m.name} style={styles.histCol}>
-                <View style={styles.histTrack}>
-                  <View
-                    style={[
-                      styles.histBar,
-                      {
-                        height: `${Math.max(12, m.ratio * 100)}%`,
-                        backgroundColor: m.count > 0 ? colors.ink : colors.hairline,
-                      },
-                    ]}
-                  />
-                </View>
-                <Text style={[styles.histLabel, { color: colors.inkFaint }]}>{m.name}</Text>
-                <Text style={[styles.histCount, { color: m.count > 0 ? colors.accent : colors.inkFaint }]}>
-                  {m.count}
-                </Text>
-              </View>
-            ))}
-          </View>
+          <View
+            style={[
+              styles.distCard,
+              { backgroundColor: colors.surface, borderColor: colors.hairline },
+              cardShadow,
+            ]}
+          >
+            <View style={styles.histogram}>
+              {monthDistribution.map((m) => {
+                const isPeak = peakCount > 0 && m.count === peakCount;
+                const barColor =
+                  m.count === 0
+                    ? 'transparent'
+                    : isPeak
+                      ? colors.mint
+                      : colors.accent;
 
-          {/* Burç Dağılımı */}
-          {zodiacDistribution.length > 0 && (
-            <View style={{ marginTop: space.xl }}>
-              <Text style={[type.eyebrow, { color: colors.inkMuted }]}>{t('zodiacDistribution')}</Text>
-              <View style={styles.zodiacGrid}>
-                {zodiacDistribution.map((z) => (
-                  <View key={z.name} style={[styles.zodiacItem, { backgroundColor: colors.bone }]}>
-                    <Text style={[styles.zodiacSymbol, { color: colors.accent }]}>{z.symbol}</Text>
-                    <Text style={[styles.zodiacName, { color: colors.ink }]}>{getZodiacName(z.name, language)}</Text>
-                    <Text style={[styles.zodiacCount, { color: colors.inkMuted }]}>
-                      {language === 'en' ? (z.count === 1 ? '1 person' : `${z.count} people`) : `${z.count} kişi`}
+                return (
+                  <View key={m.name} style={styles.histCol}>
+                    <View style={[styles.histTrack, { backgroundColor: colors.surfaceSoft }]}>
+                      <View
+                        style={[
+                          styles.histBar,
+                          {
+                            height: m.count > 0 ? `${Math.max(16, m.ratio * 100)}%` : '0%',
+                            backgroundColor: barColor,
+                          },
+                        ]}
+                      />
+                    </View>
+                    <Text style={[styles.histLabel, { color: colors.inkFaint }]}>{m.name}</Text>
+                    <Text
+                      style={[
+                        styles.histCount,
+                        {
+                          color:
+                            m.count === 0
+                              ? colors.inkFaint
+                              : isPeak
+                                ? (isDark ? colors.mint : colors.ink)
+                                : colors.accent,
+                        },
+                      ]}
+                    >
+                      {m.count}
                     </Text>
                   </View>
-                ))}
-              </View>
+                );
+              })}
             </View>
-          )}
+
+            {/* Burç Dağılımı */}
+            {zodiacDistribution.length > 0 && (
+              <View style={[styles.zodiacWrap, { borderTopColor: colors.hairline }]}>
+                <Text style={[type.eyebrow, { color: colors.ink }]}>{t('zodiacDistribution')}</Text>
+                <View style={styles.zodiacGrid}>
+                  {zodiacDistribution.map((z) => (
+                    <View key={z.name} style={[styles.zodiacItem, { backgroundColor: colors.surfaceSoft }]}>
+                      <Text style={[styles.zodiacSymbol, { color: colors.accent }]}>{z.symbol}</Text>
+                      <Text style={[styles.zodiacName, { color: colors.ink }]} numberOfLines={1}>
+                        {getZodiacName(z.name, language)}
+                      </Text>
+                      <Text style={[styles.zodiacCount, { color: colors.inkMuted }]}>
+                        {language === 'en' ? (z.count === 1 ? '1 person' : `${z.count} people`) : `${z.count} kişi`}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              </View>
+            )}
+          </View>
         </View>
 
-        {/* 4. Ana Ekran Widget Rehberi & Canlı Önizleme */}
-        <View style={[styles.section, { borderTopWidth: hairlineWidth, borderTopColor: colors.hairline }]}>
-          <Text style={[type.eyebrow, { color: colors.inkMuted }]}>{t('widgetTitle')}</Text>
+        {/* 6. Ana Ekran Widget Rehberi & Canlı Önizleme */}
+        <View style={styles.section}>
+          <Text style={[type.eyebrow, { color: colors.ink }]}>{t('widgetTitle')}</Text>
 
           {/* Mini Canlı Widget Önizleme Kartı */}
-          <View style={[styles.widgetCard, { backgroundColor: colors.bone, borderColor: colors.hairline }]}>
-            <View style={styles.widgetHeader}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Feather name="calendar" size={14} color={colors.accent} />
+          <View
+            style={[
+              styles.widgetCard,
+              {
+                backgroundColor: isDark ? colors.surface : '#F4FDFB',
+                borderColor: colors.hairline,
+              },
+              cardShadow,
+            ]}
+          >
+            <View style={[styles.widgetHeader, { borderBottomColor: colors.hairline }]}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <View style={[styles.widgetBrandPill, { backgroundColor: palette.darkRaspberry }]}>
+                  <Text style={styles.widgetBrandPillText}>OSIF</Text>
+                </View>
                 <Text style={[styles.widgetHeaderTitle, { color: colors.ink }]}>{t('widgetPreview')}</Text>
               </View>
               <Text style={[type.meta, { fontSize: 11, color: colors.inkMuted }]}>{t('widgetPreviewLabel')}</Text>
@@ -854,16 +1035,31 @@ export const SettingsScreen: React.FC = React.memo(() => {
                   : `${days} ${language === 'en' ? (days === 1 ? 'day' : 'days') : 'gün'}`;
                 const statusLabel = getGiftStatusLabel(c.gift_status, language);
                 const isReady = c.gift_status === 'ready';
+                const badgeBg =
+                  days === 0 || isReady
+                    ? colors.mint
+                    : days <= 7
+                      ? colors.surfaceBlush
+                      : colors.surfaceMint;
+                const badgeFg =
+                  days === 0 || isReady
+                    ? colors.onMint
+                    : days <= 7
+                      ? colors.accent
+                      : (isDark ? colors.mint : colors.ink);
 
                 return (
                   <View
                     key={c.id}
                     style={[
                       styles.widgetRow,
-                      idx < upcomingForWidget.length - 1 && { borderBottomWidth: hairlineWidth, borderBottomColor: colors.hairline },
+                      idx < upcomingForWidget.length - 1 && {
+                        borderBottomWidth: 1,
+                        borderBottomColor: colors.hairline,
+                      },
                     ]}
                   >
-                    <View style={{ flex: 1 }}>
+                    <View style={{ flex: 1, paddingRight: space.sm }}>
                       <Text style={[styles.widgetContactName, { color: colors.ink }]} numberOfLines={1}>
                         {c.name}
                       </Text>
@@ -871,18 +1067,8 @@ export const SettingsScreen: React.FC = React.memo(() => {
                         {c.upcoming_age ? `${c.upcoming_age} ${language === 'en' ? 'yo' : 'yaş'}  ·  ` : ''}{statusLabel}
                       </Text>
                     </View>
-                    <View
-                      style={[
-                        styles.widgetBadge,
-                        { backgroundColor: days === 0 ? colors.accent : isReady ? '#E0F2FE' : colors.canvas },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.widgetBadgeText,
-                          { color: days === 0 ? '#FFF' : isReady ? '#0369A1' : colors.ink },
-                        ]}
-                      >
+                    <View style={[styles.widgetBadge, { backgroundColor: badgeBg }]}>
+                      <Text style={[styles.widgetBadgeText, { color: badgeFg }]}>
                         {daysText}
                       </Text>
                     </View>
@@ -898,17 +1084,29 @@ export const SettingsScreen: React.FC = React.memo(() => {
             onPress={handleAddWidget}
             hapticProfile="medium"
             scaleTo={0.97}
-            style={[styles.addWidgetBtn, { backgroundColor: colors.ink }]}
+            style={[
+              styles.pillPrimaryBtn,
+              { backgroundColor: primaryBtnBg, marginTop: space.md },
+              cardShadow,
+            ]}
           >
-            <Feather name="plus-circle" size={16} color={colors.canvas} />
-            <Text style={[styles.addWidgetBtnText, { color: colors.canvas }]}>
+            <Feather name="plus-circle" size={16} color={primaryBtnFg} />
+            <Text style={[styles.pillPrimaryBtnText, { color: primaryBtnFg }]}>
               {t('addWidgetBtn')}
             </Text>
           </PressableScale>
 
           {/* Açıklama & Durum Bilgilendirmesi */}
-          <View style={[styles.widgetInfoBox, { backgroundColor: colors.canvas, borderColor: colors.hairline }]}>
-            <Feather name="info" size={16} color={colors.accent} style={{ marginTop: 2 }} />
+          <View
+            style={[
+              styles.widgetInfoBox,
+              { backgroundColor: colors.surface, borderColor: colors.hairline },
+              cardShadow,
+            ]}
+          >
+            <View style={[styles.infoIconCircle, { backgroundColor: colors.surfaceBlush }]}>
+              <Feather name="info" size={15} color={colors.accent} />
+            </View>
             <View style={{ flex: 1 }}>
               <Text style={[styles.widgetInfoTitle, { color: colors.ink }]}>
                 {t('widgetGuideTitle')}
@@ -925,26 +1123,31 @@ export const SettingsScreen: React.FC = React.memo(() => {
         {/* Sürüm & 5-Dokunuş Geliştirici Kısayolu */}
         <View style={styles.versionFooter}>
           <PressableScale inScrollView onPress={handleDevTrigger} hitSlop={12} hapticProfile="none">
-            <Text style={[styles.versionText, { color: colors.inkFaint }]}>
-              OSIF v2.0.0{isDevMode ? '  ·  Dev Mode' : ''}
-            </Text>
+            <View style={[styles.versionPill, { backgroundColor: colors.surfaceSoft }]}>
+              <Text style={[styles.versionText, { color: colors.inkMuted }]}>
+                OSIF v2.0.0{isDevMode ? '  ·  Dev Mode' : ''}
+              </Text>
+            </View>
           </PressableScale>
         </View>
-
-        <View style={{ height: space.xxl }} />
       </ScrollView>
 
       {/* JSON İçe Aktarma Modalı */}
       {importModalVisible && (
         <Modal visible={importModalVisible} animationType="slide" onRequestClose={() => setImportModalVisible(false)}>
           <SafeAreaView style={[styles.screen, { backgroundColor: colors.canvas }]}>
+            <SoftAura variant="modal" />
             <View style={[styles.content, { flex: 1 }]}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
+              <View style={styles.modalHeaderRow}>
+                <Text style={[type.eyebrow, { color: colors.accent }]}>
                   {language === 'en' ? 'Restore' : 'Geri Yükle'}
                 </Text>
-                <PressableScale onPress={() => setImportModalVisible(false)} hitSlop={12}>
-                  <Feather name="x" size={22} color={colors.ink} />
+                <PressableScale
+                  onPress={() => setImportModalVisible(false)}
+                  hitSlop={10}
+                  style={[styles.closeCircleBtn, { backgroundColor: colors.surfaceSoft }]}
+                >
+                  <Feather name="x" size={18} color={colors.ink} />
                 </PressableScale>
               </View>
 
@@ -968,8 +1171,8 @@ export const SettingsScreen: React.FC = React.memo(() => {
                   styles.jsonTextInput,
                   {
                     color: colors.ink,
-                    backgroundColor: colors.bone,
-                    borderColor: colors.hairline,
+                    backgroundColor: colors.surface,
+                    borderColor: colors.borderSoft,
                   },
                 ]}
               />
@@ -980,9 +1183,13 @@ export const SettingsScreen: React.FC = React.memo(() => {
 
               <PressableScale
                 onPress={handleImport}
-                style={[styles.importBtn, { backgroundColor: colors.ink }]}
+                style={[
+                  styles.pillPrimaryBtn,
+                  { backgroundColor: primaryBtnBg, marginTop: space.lg },
+                  cardShadow,
+                ]}
               >
-                <Text style={[styles.importBtnText, { color: colors.canvas }]}>
+                <Text style={[styles.pillPrimaryBtnText, { color: primaryBtnFg }]}>
                   {language === 'en' ? 'Import & Merge' : 'İçe Aktar ve Birleştir'}
                 </Text>
               </PressableScale>
@@ -1010,51 +1217,136 @@ export const SettingsScreen: React.FC = React.memo(() => {
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  content: { paddingHorizontal: space.lg, paddingTop: space.xl },
-  section: { marginTop: space.xl, paddingTop: space.lg },
+  content: { paddingHorizontal: space.lg, paddingTop: space.md },
+  eyebrowPill: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: radii.pill,
+  },
+  eyebrowPillText: {
+    fontFamily: fonts.sansSemi,
+    fontSize: 12,
+  },
+  section: { marginTop: space.lg + 4 },
   themeRow: { flexDirection: 'row', gap: space.md },
   themeCard: {
     flex: 1,
     padding: space.md,
-    borderRadius: 8,
+    borderRadius: radii.lg,
     borderWidth: 2,
     position: 'relative',
   },
-  themeCardTitle: { fontFamily: fonts.serif, fontSize: 16, fontWeight: '600' },
-  themeCardMeta: { fontFamily: fonts.sans, fontSize: 12, marginTop: 4 },
-  activeDot: {
+  swatchRow: {
+    flexDirection: 'row',
+    gap: 5,
+    marginBottom: 10,
+  },
+  swatchDot: {
+    width: 11,
+    height: 11,
+    borderRadius: 6,
+  },
+  themeCardTitle: { fontFamily: fonts.display, fontSize: 16 },
+  themeCardMeta: { fontFamily: fonts.sansMedium, fontSize: 12, marginTop: 3 },
+  activeCheckBadge: {
     position: 'absolute',
-    top: 10,
-    right: 10,
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+    top: 12,
+    right: 12,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: palette.tropicalMint,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  groupCard: {
+    marginTop: space.md,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    paddingHorizontal: space.md,
   },
   actionRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    gap: space.sm,
-    paddingVertical: 16,
-    borderBottomWidth: hairlineWidth,
+    gap: 12,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
   },
-  actionTitle: { fontFamily: fonts.sans, fontSize: 15, fontWeight: '500' },
+  actionIconCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionTitle: { fontFamily: fonts.sansSemi, fontSize: 14 },
+  chevronCircle: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  resyncCard: {
+    marginTop: space.sm + 2,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    padding: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  distCard: {
+    marginTop: space.md,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    padding: space.md,
+  },
   histogram: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-end',
-    height: 120,
-    paddingTop: space.md,
+    height: 124,
+    paddingTop: space.sm,
   },
   histCol: { flex: 1, alignItems: 'center' },
-  histTrack: { height: 70, width: 8, justifyContent: 'flex-end', borderRadius: 4, overflow: 'hidden' },
-  histBar: { width: '100%', borderRadius: 4 },
-  histLabel: { fontFamily: fonts.sans, fontSize: 10, marginTop: 6 },
-  histCount: { fontFamily: fonts.sans, fontSize: 10, fontWeight: '600', marginTop: 2 },
+  histTrack: {
+    height: 72,
+    width: 12,
+    justifyContent: 'flex-end',
+    borderRadius: radii.pill,
+    overflow: 'hidden',
+  },
+  histBar: { width: '100%', borderRadius: radii.pill },
+  histLabel: { fontFamily: fonts.sansMedium, fontSize: 10, marginTop: 6 },
+  histCount: { fontFamily: fonts.sansBold, fontSize: 10, marginTop: 2 },
+  zodiacWrap: {
+    marginTop: space.lg,
+    paddingTop: space.md,
+    borderTopWidth: 1,
+  },
+  zodiacGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: space.sm,
+    marginTop: space.sm + 2,
+  },
+  zodiacItem: {
+    width: '31%',
+    paddingVertical: 10,
+    paddingHorizontal: 6,
+    borderRadius: radii.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  zodiacSymbol: { fontSize: 15 },
+  zodiacName: { fontFamily: fonts.sansSemi, fontSize: 12, marginTop: 2 },
+  zodiacCount: { fontFamily: fonts.sansMedium, fontSize: 11 },
   widgetCard: {
     marginTop: space.md,
-    borderRadius: 8,
-    borderWidth: hairlineWidth,
+    borderRadius: radii.xl,
+    borderWidth: 1,
     padding: space.md,
   },
   widgetHeader: {
@@ -1062,91 +1354,97 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: space.sm,
-    paddingBottom: space.xs,
-    borderBottomWidth: hairlineWidth,
-    borderBottomColor: 'rgba(0,0,0,0.06)',
+    paddingBottom: space.sm,
+    borderBottomWidth: 1,
   },
-  widgetHeaderTitle: { fontFamily: fonts.serif, fontSize: 14, fontWeight: '600' },
+  widgetBrandPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+  },
+  widgetBrandPillText: {
+    fontFamily: fonts.sansBold,
+    fontSize: 11,
+    color: '#FFFFFF',
+  },
+  widgetHeaderTitle: { fontFamily: fonts.display, fontSize: 14 },
   widgetRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingVertical: 10,
   },
-  widgetContactName: { fontFamily: fonts.serif, fontSize: 15, fontWeight: '600' },
+  widgetContactName: { fontFamily: fonts.display, fontSize: 15 },
   widgetBadge: {
-    paddingHorizontal: 8,
+    paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 4,
+    borderRadius: radii.pill,
   },
-  widgetBadgeText: { fontFamily: fonts.sans, fontSize: 11, fontWeight: '600' },
-  addWidgetBtn: {
+  widgetBadgeText: { fontFamily: fonts.sansBold, fontSize: 11 },
+  pillPrimaryBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: space.sm,
-    paddingHorizontal: space.md,
-    paddingVertical: 14,
-    borderRadius: 6,
-    marginTop: space.md,
+    paddingHorizontal: space.lg,
+    paddingVertical: 15,
+    borderRadius: radii.pill,
   },
-  addWidgetBtnText: {
-    fontFamily: fonts.sans,
-    fontSize: 13,
-    fontWeight: '600',
-    letterSpacing: 0.4,
+  pillPrimaryBtnText: {
+    fontFamily: fonts.sansSemi,
+    fontSize: 14,
     flexShrink: 1,
     textAlign: 'center',
   },
   widgetInfoBox: {
     flexDirection: 'row',
-    gap: space.sm,
+    gap: 12,
     padding: space.md,
-    borderRadius: 6,
-    borderWidth: hairlineWidth,
+    borderRadius: radii.lg,
+    borderWidth: 1,
     marginTop: space.md,
   },
-  widgetInfoTitle: { fontFamily: fonts.sans, fontSize: 13, fontWeight: '600' },
-  versionFooter: {
-    marginTop: space.xxl,
+  infoIconCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: 'center',
-    paddingVertical: space.md,
+    justifyContent: 'center',
   },
-  versionText: { fontFamily: fonts.sans, fontSize: 12, letterSpacing: 0.8 },
+  widgetInfoTitle: { fontFamily: fonts.sansSemi, fontSize: 13 },
+  versionFooter: {
+    marginTop: space.xl,
+    alignItems: 'center',
+    paddingVertical: space.sm,
+  },
+  versionPill: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: radii.pill,
+  },
+  versionText: { fontFamily: fonts.sansMedium, fontSize: 12 },
+  modalHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  closeCircleBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   jsonTextInput: {
     fontFamily: fonts.mono,
     fontSize: 12,
-    borderWidth: hairlineWidth,
-    borderRadius: 6,
+    borderWidth: 1,
+    borderRadius: radii.lg,
     padding: space.md,
     height: 180,
     marginTop: space.md,
     textAlignVertical: 'top',
   },
-  importBtn: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 14,
-    borderRadius: 6,
-    marginTop: space.lg,
-  },
-  importBtnText: { fontFamily: fonts.sans, fontSize: 13, fontWeight: '600', letterSpacing: 0.4 },
-  zodiacGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: space.sm,
-    marginTop: space.sm,
-  },
-  zodiacItem: {
-    width: '31%',
-    padding: space.sm,
-    borderRadius: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  zodiacSymbol: { fontSize: 14 },
-  zodiacName: { fontFamily: fonts.sans, fontSize: 12 },
-  zodiacCount: { fontFamily: fonts.sans, fontSize: 11 },
   notifHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1154,67 +1452,59 @@ const styles = StyleSheet.create({
     gap: space.sm,
   },
   enginePill: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 4,
-    borderWidth: hairlineWidth,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radii.pill,
     flexShrink: 0,
   },
   enginePillText: {
-    fontFamily: fonts.sans,
+    fontFamily: fonts.sansSemi,
     fontSize: 11,
-    fontWeight: '600',
-  },
-  diagCard: {
-    marginTop: space.md,
-    borderRadius: 8,
-    borderWidth: hairlineWidth,
-    paddingHorizontal: space.md,
   },
   diagRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 12,
-    borderBottomWidth: hairlineWidth,
+    paddingVertical: 13,
+    borderBottomWidth: 1,
     gap: space.sm,
   },
   diagLabel: {
-    fontFamily: fonts.sans,
+    fontFamily: fonts.sansSemi,
     fontSize: 14,
-    fontWeight: '500',
   },
-  diagBadge: {
-    fontFamily: fonts.sans,
-    fontSize: 12,
-    fontWeight: '700',
+  diagBadgePill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radii.pill,
+  },
+  diagBadgeText: {
+    fontFamily: fonts.sansBold,
+    fontSize: 11,
   },
   oemCard: {
     marginTop: space.md,
     padding: space.md,
-    borderRadius: 8,
+    borderRadius: radii.lg,
     borderWidth: 1,
   },
   oemTitle: {
-    fontFamily: fonts.sans,
+    fontFamily: fonts.sansSemi,
     fontSize: 13,
-    fontWeight: '600',
   },
   oemBtnRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: space.sm,
-    marginTop: space.sm,
+    marginTop: space.sm + 2,
   },
   oemBtn: {
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 6,
-    borderWidth: hairlineWidth,
+    borderRadius: radii.pill,
   },
   oemBtnText: {
-    fontFamily: fonts.sans,
+    fontFamily: fonts.sansSemi,
     fontSize: 12,
-    fontWeight: '600',
   },
 });

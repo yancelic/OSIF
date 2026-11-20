@@ -15,7 +15,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import { useContacts, usePreferences } from '../context/AppContext';
-import { PriorityTier } from '../types';
+import { PriorityTier, ThemeMode } from '../types';
 import {
   ImportedBirthdayCandidate,
   formatDiagnosticText,
@@ -24,8 +24,17 @@ import {
   requestImportPermissions,
 } from '../services/calendarImportService';
 import { PressableScale } from './PressableScale';
+import { SoftAura } from './SoftAura';
 import { haptic } from './haptics';
-import { ThemeColors, fonts, hairlineWidth, space, type } from './theme';
+import {
+  ThemeColors,
+  fonts,
+  getCardShadow,
+  palette,
+  radii,
+  space,
+  type,
+} from './theme';
 import { MONTHS_EN, MONTHS_TR } from './ContactRow';
 import { getTierOptions } from './labels';
 import { Language } from '../utils/i18n';
@@ -33,6 +42,8 @@ import { Language } from '../utils/i18n';
 interface CandidateCardProps {
   item: ImportedBirthdayCandidate;
   colors: ThemeColors;
+  themeMode: ThemeMode;
+  cardShadow: ReturnType<typeof getCardShadow>;
   language: Language;
   monthNames: string[];
   tierOptions: { value: PriorityTier; label: string }[];
@@ -41,41 +52,61 @@ interface CandidateCardProps {
 }
 
 const CandidateCard = React.memo<CandidateCardProps>(
-  ({ item, colors, language, monthNames, tierOptions, onToggle, onSetTier }) => {
+  ({
+    item,
+    colors,
+    themeMode,
+    cardShadow,
+    language,
+    monthNames,
+    tierOptions,
+    onToggle,
+    onSetTier,
+  }) => {
+    const isDark = themeMode === 'dark';
     const monthName = monthNames[item.birthMonth - 1] || `${item.birthMonth}. ay`;
     const dateDisplay = `${item.birthDay} ${monthName}${item.birthYear ? ` ${item.birthYear}` : ''}`;
     const sourceDisplay =
       item.source === 'both'
         ? (language === 'en' ? 'Calendar & Contacts' : 'Takvim & Rehber')
         : item.source === 'contacts'
-        ? (language === 'en' ? 'Contacts' : 'Rehber')
-        : (language === 'en' ? 'Calendar' : 'Takvim');
+          ? (language === 'en' ? 'Contacts' : 'Rehber')
+          : (language === 'en' ? 'Calendar' : 'Takvim');
+
+    const activePillBg = isDark ? colors.blush : colors.ink;
+    const activePillFg = isDark ? colors.onBlush : palette.frozenWater;
 
     return (
       <View
         style={[
           styles.candidateCard,
           {
-            backgroundColor: item.selected ? colors.bone : 'transparent',
-            borderColor: item.selected ? colors.accent : colors.hairline,
+            backgroundColor: colors.surface,
+            borderColor: item.selected ? colors.mint : colors.hairline,
           },
+          cardShadow,
         ]}
       >
         <Pressable
           onPress={() => onToggle(item.id)}
           unstable_pressDelay={50}
-          style={({ pressed }) => [styles.cardHeaderRow, pressed && { opacity: 0.65 }]}
+          style={({ pressed }) => [styles.cardHeaderRow, pressed && { opacity: 0.7 }]}
         >
-          <Feather
-            name={item.selected ? 'check-square' : 'square'}
-            size={20}
-            color={item.selected ? colors.accent : colors.inkFaint}
-          />
-          <View style={{ flex: 1, marginLeft: space.sm }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <View
+            style={[
+              styles.checkCircle,
+              {
+                backgroundColor: item.selected ? colors.mint : colors.surfaceSoft,
+              },
+            ]}
+          >
+            {item.selected && <Feather name="check" size={14} color={colors.onMint} />}
+          </View>
+          <View style={{ flex: 1, marginLeft: space.sm + 4 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <Text style={[styles.candidateName, { color: colors.ink }]}>{item.name}</Text>
               {item.isAlreadyInDb && (
-                <View style={[styles.alreadyBadge, { borderColor: colors.inkMuted }]}>
+                <View style={[styles.alreadyBadge, { backgroundColor: colors.surfaceSoft }]}>
                   <Text style={[styles.alreadyBadgeText, { color: colors.inkMuted }]}>
                     {language === 'en' ? 'In App' : 'Kayıtlı'}
                   </Text>
@@ -105,16 +136,18 @@ const CandidateCard = React.memo<CandidateCardProps>(
                     style={({ pressed }) => [
                       styles.tierPill,
                       {
-                        backgroundColor: isTierSelected ? colors.ink : 'transparent',
-                        borderColor: isTierSelected ? colors.ink : colors.hairline,
+                        backgroundColor: isTierSelected ? activePillBg : colors.surfaceSoft,
                       },
-                      pressed && { opacity: 0.65 },
+                      pressed && { opacity: 0.7 },
                     ]}
                   >
                     <Text
                       style={[
                         styles.tierPillText,
-                        { color: isTierSelected ? colors.canvas : colors.inkMuted },
+                        {
+                          color: isTierSelected ? activePillFg : colors.inkMuted,
+                          fontFamily: isTierSelected ? fonts.sansSemi : fonts.sansMedium,
+                        },
                       ]}
                     >
                       {tierOpt.label}
@@ -138,7 +171,9 @@ interface Props {
 
 export const CalendarImportModal: React.FC<Props> = ({ visible, onClose, onImportSuccess }) => {
   const { contacts, importCalendarContacts } = useContacts();
-  const { colors, language } = usePreferences();
+  const { colors, themeMode, language } = usePreferences();
+  const isDark = themeMode === 'dark';
+  const cardShadow = useMemo(() => getCardShadow(colors, themeMode), [colors, themeMode]);
 
   const [loading, setLoading] = useState(false);
   const [permissionDenied, setPermissionDenied] = useState(false);
@@ -227,6 +262,8 @@ export const CalendarImportModal: React.FC<Props> = ({ visible, onClose, onImpor
       <CandidateCard
         item={item}
         colors={colors}
+        themeMode={themeMode}
+        cardShadow={cardShadow}
         language={language}
         monthNames={monthNames}
         tierOptions={tierOptions}
@@ -234,7 +271,7 @@ export const CalendarImportModal: React.FC<Props> = ({ visible, onClose, onImpor
         onSetTier={setCandidateTier}
       />
     ),
-    [colors, language, monthNames, tierOptions, toggleCandidate, setCandidateTier]
+    [colors, themeMode, cardShadow, language, monthNames, tierOptions, toggleCandidate, setCandidateTier]
   );
 
   const toggleSelectAll = () => {
@@ -284,37 +321,50 @@ export const CalendarImportModal: React.FC<Props> = ({ visible, onClose, onImpor
     }
   };
 
+  const primaryBtnBg = isDark ? colors.mint : colors.accent;
+  const primaryBtnFg = isDark ? colors.onMint : colors.onAccent;
+
   return (
     <>
       <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
         <SafeAreaView style={[styles.screen, { backgroundColor: colors.canvas }]}>
+          <SoftAura variant="modal" />
           <View style={styles.header}>
             <View style={{ flex: 1 }}>
-              <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
-                {language === 'en' ? 'Calendar & Contacts' : 'Takvim & Rehber'}
-              </Text>
-              <Text style={[type.display, { marginTop: 4, color: colors.ink, fontSize: 26 }]}>
+              <View style={[styles.eyebrowPill, { backgroundColor: colors.surfaceMint }]}>
+                <Text style={[styles.eyebrowPillText, { color: isDark ? colors.mint : colors.ink }]}>
+                  {language === 'en' ? 'Calendar & Contacts' : 'Takvim & Rehber'}
+                </Text>
+              </View>
+              <Text style={[type.display, { marginTop: 8, color: colors.ink, fontSize: 28, lineHeight: 33 }]}>
                 {language === 'en' ? 'Import Birthdays' : 'Doğum Günlerini Aktar'}
               </Text>
             </View>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <PressableScale
                 onPress={handleOpenDiagnostic}
-                hitSlop={10}
+                hitSlop={8}
+                style={[styles.iconCircleBtn, { backgroundColor: colors.surfaceSoft }]}
                 accessibilityLabel={language === 'en' ? 'Diagnostic Report' : 'Teşhis Raporu'}
               >
-                <Feather name="info" size={18} color={colors.inkMuted} />
+                <Feather name="info" size={16} color={colors.inkMuted} />
               </PressableScale>
               <PressableScale
                 onPress={loadCandidates}
-                hitSlop={10}
+                hitSlop={8}
+                style={[styles.iconCircleBtn, { backgroundColor: colors.surfaceSoft }]}
                 accessibilityLabel={language === 'en' ? 'Refresh' : 'Yenile'}
                 disabled={loading}
               >
-                <Feather name="refresh-cw" size={18} color={loading ? colors.inkFaint : colors.ink} />
+                <Feather name="refresh-cw" size={16} color={loading ? colors.inkFaint : colors.ink} />
               </PressableScale>
-              <PressableScale onPress={onClose} hitSlop={12} accessibilityLabel="Kapat">
-                <Feather name="x" size={22} color={colors.ink} />
+              <PressableScale
+                onPress={onClose}
+                hitSlop={8}
+                style={[styles.iconCircleBtn, { backgroundColor: colors.surfaceSoft }]}
+                accessibilityLabel="Kapat"
+              >
+                <Feather name="x" size={18} color={colors.ink} />
               </PressableScale>
             </View>
           </View>
@@ -329,54 +379,74 @@ export const CalendarImportModal: React.FC<Props> = ({ visible, onClose, onImpor
               </Text>
             </View>
           ) : permissionDenied ? (
-            <View style={[styles.centered, { paddingHorizontal: space.xl }]}>
-              <Feather name="lock" size={36} color={colors.accent} />
-              <Text style={[type.title, { color: colors.ink, marginTop: space.md, textAlign: 'center' }]}>
-                {language === 'en' ? 'Permissions Required' : 'İzin Gerekli'}
-              </Text>
-              <Text style={[type.meta, { color: colors.inkMuted, textAlign: 'center', marginTop: space.xs }]}>
-                {language === 'en'
-                  ? 'To import birthdays automatically, please grant calendar or contacts permission.'
-                  : 'Doğum günlerini otomatik aktarmak için takvim veya rehber erişim izni vermelisiniz.'}
-              </Text>
-              <PressableScale
-                onPress={loadCandidates}
-                style={[styles.primaryBtn, { backgroundColor: colors.ink, marginTop: space.lg }]}
+            <View style={styles.centered}>
+              <View
+                style={[
+                  styles.emptyStateCard,
+                  { backgroundColor: colors.surface, borderColor: colors.hairline },
+                  cardShadow,
+                ]}
               >
-                <Text style={[styles.primaryBtnText, { color: colors.canvas }]}>
-                  {language === 'en' ? 'Grant Permission' : 'İzinleri Ver'}
+                <View style={[styles.emptyIconCircle, { backgroundColor: colors.surfaceBlush }]}>
+                  <Feather name="lock" size={24} color={colors.accent} />
+                </View>
+                <Text style={[type.title, { color: colors.ink, marginTop: space.md, textAlign: 'center' }]}>
+                  {language === 'en' ? 'Permissions Required' : 'İzin Gerekli'}
                 </Text>
-              </PressableScale>
-            </View>
-          ) : candidates.length === 0 ? (
-            <View style={[styles.centered, { paddingHorizontal: space.xl }]}>
-              <Feather name="calendar" size={36} color={colors.inkFaint} />
-              <Text style={[type.title, { color: colors.ink, marginTop: space.md, textAlign: 'center' }]}>
-                {language === 'en' ? 'No Birthdays Found' : 'Doğum Günü Bulunamadı'}
-              </Text>
-              <Text style={[type.meta, { color: colors.inkMuted, textAlign: 'center', marginTop: space.xs, lineHeight: 18 }]}>
-                {language === 'en'
-                  ? 'No birthdays were found in your device calendars or contacts. If you use Google Calendar, ensure the "Birthdays" calendar is enabled and synced on your device.'
-                  : 'Cihazınızdaki takvimlerde veya rehberinizde kayıtlı doğum günü bulunamadı. Google Takvim kullanıyorsanız, Google Takvim uygulamasında "Doğum Günleri" takviminin açık ve eşitlenmiş olduğundan emin olun.'}
-              </Text>
-              <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.lg, flexWrap: 'wrap', justifyContent: 'center' }}>
+                <Text style={[type.meta, { color: colors.inkMuted, textAlign: 'center', marginTop: space.xs }]}>
+                  {language === 'en'
+                    ? 'To import birthdays automatically, please grant calendar or contacts permission.'
+                    : 'Doğum günlerini otomatik aktarmak için takvim veya rehber erişim izni vermelisiniz.'}
+                </Text>
                 <PressableScale
                   onPress={loadCandidates}
-                  style={[styles.primaryBtn, { backgroundColor: colors.ink }]}
+                  style={[styles.primaryBtn, { backgroundColor: primaryBtnBg, marginTop: space.lg }]}
                 >
-                  <Text style={[styles.primaryBtnText, { color: colors.canvas }]}>
-                    {language === 'en' ? 'Rescan' : 'Tekrar Tara'}
+                  <Text style={[styles.primaryBtnText, { color: primaryBtnFg }]}>
+                    {language === 'en' ? 'Grant Permission' : 'İzinleri Ver'}
                   </Text>
                 </PressableScale>
-                <PressableScale
-                  onPress={handleOpenDiagnostic}
-                  style={[styles.secondaryBtn, { borderColor: colors.hairline, backgroundColor: colors.bone }]}
-                >
-                  <Feather name="file-text" size={14} color={colors.ink} />
-                  <Text style={[styles.secondaryBtnText, { color: colors.ink }]}>
-                    {language === 'en' ? 'Diagnostic Report' : 'Teşhis Raporu'}
-                  </Text>
-                </PressableScale>
+              </View>
+            </View>
+          ) : candidates.length === 0 ? (
+            <View style={styles.centered}>
+              <View
+                style={[
+                  styles.emptyStateCard,
+                  { backgroundColor: colors.surface, borderColor: colors.hairline },
+                  cardShadow,
+                ]}
+              >
+                <View style={[styles.emptyIconCircle, { backgroundColor: colors.surfaceMint }]}>
+                  <Feather name="calendar" size={24} color={isDark ? colors.mint : colors.ink} />
+                </View>
+                <Text style={[type.title, { color: colors.ink, marginTop: space.md, textAlign: 'center' }]}>
+                  {language === 'en' ? 'No Birthdays Found' : 'Doğum Günü Bulunamadı'}
+                </Text>
+                <Text style={[type.meta, { color: colors.inkMuted, textAlign: 'center', marginTop: space.xs, lineHeight: 19 }]}>
+                  {language === 'en'
+                    ? 'No birthdays were found in your device calendars or contacts. If you use Google Calendar, ensure the "Birthdays" calendar is enabled and synced on your device.'
+                    : 'Cihazınızdaki takvimlerde veya rehberinizde kayıtlı doğum günü bulunamadı. Google Takvim kullanıyorsanız, Google Takvim uygulamasında "Doğum Günleri" takviminin açık ve eşitlenmiş olduğundan emin olun.'}
+                </Text>
+                <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.lg, flexWrap: 'wrap', justifyContent: 'center' }}>
+                  <PressableScale
+                    onPress={loadCandidates}
+                    style={[styles.primaryBtn, { backgroundColor: primaryBtnBg }]}
+                  >
+                    <Text style={[styles.primaryBtnText, { color: primaryBtnFg }]}>
+                      {language === 'en' ? 'Rescan' : 'Tekrar Tara'}
+                    </Text>
+                  </PressableScale>
+                  <PressableScale
+                    onPress={handleOpenDiagnostic}
+                    style={[styles.secondaryBtn, { backgroundColor: colors.surfaceSoft }]}
+                  >
+                    <Feather name="file-text" size={14} color={colors.ink} />
+                    <Text style={[styles.secondaryBtnText, { color: colors.ink }]}>
+                      {language === 'en' ? 'Diagnostic Report' : 'Teşhis Raporu'}
+                    </Text>
+                  </PressableScale>
+                </View>
               </View>
             </View>
           ) : (
@@ -387,7 +457,11 @@ export const CalendarImportModal: React.FC<Props> = ({ visible, onClose, onImpor
                   {candidates.length} {language === 'en' ? 'found' : 'kişi bulundu'}  ·  {selectedCount}{' '}
                   {language === 'en' ? 'selected' : 'seçildi'}
                 </Text>
-                <PressableScale onPress={toggleSelectAll} hitSlop={8}>
+                <PressableScale
+                  onPress={toggleSelectAll}
+                  hitSlop={8}
+                  style={[styles.selectAllPill, { backgroundColor: colors.surfaceBlush }]}
+                >
                   <Text style={[styles.selectAllText, { color: colors.accent }]}>
                     {candidates.every((c) => c.selected)
                       ? (language === 'en' ? 'Deselect All' : 'Seçimi Kaldır')
@@ -410,23 +484,29 @@ export const CalendarImportModal: React.FC<Props> = ({ visible, onClose, onImpor
               />
 
               {/* Alt İşlem Çubuğu */}
-              <View style={[styles.footer, { borderTopColor: colors.hairline, backgroundColor: colors.canvas }]}>
+              <View
+                style={[
+                  styles.footer,
+                  { borderTopColor: colors.hairline, backgroundColor: colors.surface },
+                ]}
+              >
                 <PressableScale
                   onPress={handleImport}
                   disabled={isImporting || selectedCount === 0}
                   style={[
                     styles.importBtn,
-                    { backgroundColor: colors.ink },
+                    { backgroundColor: primaryBtnBg },
+                    cardShadow,
                     (isImporting || selectedCount === 0) && { opacity: 0.5 },
                   ]}
                 >
-                  <Feather name="download" size={16} color={colors.canvas} />
-                  <Text style={[styles.importBtnText, { color: colors.canvas }]}>
+                  <Feather name="download" size={16} color={primaryBtnFg} />
+                  <Text style={[styles.importBtnText, { color: primaryBtnFg }]}>
                     {isImporting
                       ? (language === 'en' ? 'Importing…' : 'Aktarılıyor…')
                       : language === 'en'
-                      ? `Import Selected (${selectedCount})`
-                      : `Seçilenleri İçe Aktar (${selectedCount})`}
+                        ? `Import Selected (${selectedCount})`
+                        : `Seçilenleri İçe Aktar (${selectedCount})`}
                   </Text>
                 </PressableScale>
               </View>
@@ -442,17 +522,25 @@ export const CalendarImportModal: React.FC<Props> = ({ visible, onClose, onImpor
         onRequestClose={() => setShowDiagnostic(false)}
       >
         <SafeAreaView style={[styles.screen, { backgroundColor: colors.canvas }]}>
+          <SoftAura variant="modal" />
           <View style={styles.header}>
             <View style={{ flex: 1 }}>
-              <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
-                {language === 'en' ? 'Diagnostics' : 'Teşhis'}
-              </Text>
-              <Text style={[type.display, { marginTop: 4, color: colors.ink, fontSize: 22 }]}>
+              <View style={[styles.eyebrowPill, { backgroundColor: colors.surfaceBlush }]}>
+                <Text style={[styles.eyebrowPillText, { color: colors.accent }]}>
+                  {language === 'en' ? 'Diagnostics' : 'Teşhis'}
+                </Text>
+              </View>
+              <Text style={[type.display, { marginTop: 8, color: colors.ink, fontSize: 24, lineHeight: 30 }]}>
                 {language === 'en' ? 'Scan Diagnostic Report' : 'Tarama Teşhis Raporu'}
               </Text>
             </View>
-            <PressableScale onPress={() => setShowDiagnostic(false)} hitSlop={12} accessibilityLabel="Kapat">
-              <Feather name="x" size={22} color={colors.ink} />
+            <PressableScale
+              onPress={() => setShowDiagnostic(false)}
+              hitSlop={8}
+              style={[styles.iconCircleBtn, { backgroundColor: colors.surfaceSoft }]}
+              accessibilityLabel="Kapat"
+            >
+              <Feather name="x" size={18} color={colors.ink} />
             </PressableScale>
           </View>
 
@@ -469,23 +557,31 @@ export const CalendarImportModal: React.FC<Props> = ({ visible, onClose, onImpor
             contentContainerStyle={{ padding: space.lg }}
             showsVerticalScrollIndicator={true}
           >
-            <View style={[styles.codeBox, { backgroundColor: colors.bone, borderColor: colors.hairline }]}>
-              <Text
-                selectable
-                style={[styles.codeText, { color: colors.ink }]}
-              >
+            <View
+              style={[
+                styles.codeBox,
+                { backgroundColor: colors.surface, borderColor: colors.hairline },
+                cardShadow,
+              ]}
+            >
+              <Text selectable style={[styles.codeText, { color: colors.ink }]}>
                 {diagnosticText || (language === 'en' ? 'No scan run yet.' : 'Henüz tarama yapılmadı.')}
               </Text>
             </View>
           </ScrollView>
 
-          <View style={[styles.footer, { borderTopColor: colors.hairline, backgroundColor: colors.canvas }]}>
+          <View
+            style={[
+              styles.footer,
+              { borderTopColor: colors.hairline, backgroundColor: colors.surface },
+            ]}
+          >
             <PressableScale
               onPress={handleShareDiagnostic}
-              style={[styles.importBtn, { backgroundColor: colors.ink }]}
+              style={[styles.importBtn, { backgroundColor: primaryBtnBg }, cardShadow]}
             >
-              <Feather name="share-2" size={16} color={colors.canvas} />
-              <Text style={[styles.importBtnText, { color: colors.canvas }]}>
+              <Feather name="share-2" size={16} color={primaryBtnFg} />
+              <Text style={[styles.importBtnText, { color: primaryBtnFg }]}>
                 {language === 'en' ? 'Share / Copy Report' : 'Raporu Paylaş / Kopyala'}
               </Text>
             </PressableScale>
@@ -506,138 +602,171 @@ const styles = StyleSheet.create({
     paddingTop: space.md,
     paddingBottom: space.sm,
   },
+  eyebrowPill: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 11,
+    paddingVertical: 4,
+    borderRadius: radii.pill,
+  },
+  eyebrowPillText: {
+    fontFamily: fonts.sansSemi,
+    fontSize: 12,
+  },
+  iconCircleBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   toolBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    borderBottomWidth: hairlineWidth,
+    paddingVertical: space.sm + 2,
+    borderBottomWidth: 1,
+  },
+  selectAllPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: radii.pill,
   },
   selectAllText: {
-    fontFamily: fonts.sans,
-    fontSize: 13,
-    fontWeight: '600',
+    fontFamily: fonts.sansSemi,
+    fontSize: 12,
   },
   centered: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
+    paddingHorizontal: space.lg,
+  },
+  emptyStateCard: {
+    width: '100%',
+    borderRadius: radii.xl,
+    borderWidth: 1,
+    padding: 26,
+    alignItems: 'center',
+  },
+  emptyIconCircle: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   statusText: {
-    fontFamily: fonts.sans,
+    fontFamily: fonts.sansMedium,
     fontSize: 14,
   },
   listContent: {
     paddingHorizontal: space.lg,
     paddingVertical: space.md,
-    gap: space.sm,
+    gap: 10,
   },
   candidateCard: {
-    borderRadius: 8,
-    borderWidth: 1,
+    borderRadius: radii.lg,
+    borderWidth: 1.5,
     padding: space.md,
   },
   cardHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
   },
+  checkCircle: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   candidateName: {
-    fontFamily: fonts.serif,
+    fontFamily: fonts.display,
     fontSize: 16,
-    fontWeight: '600',
   },
   alreadyBadge: {
-    borderWidth: hairlineWidth,
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: 10,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: radii.pill,
   },
   alreadyBadgeText: {
-    fontFamily: fonts.sans,
+    fontFamily: fonts.sansSemi,
     fontSize: 10,
-    fontWeight: '600',
-    letterSpacing: 0.3,
   },
   tierRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: space.sm,
-    paddingTop: space.sm,
-    borderTopWidth: hairlineWidth,
+    marginTop: space.sm + 2,
+    paddingTop: space.sm + 2,
+    borderTopWidth: 1,
   },
   tierRowLabel: {
-    fontFamily: fonts.sans,
-    fontSize: 11,
-    letterSpacing: 0.5,
+    fontFamily: fonts.sansMedium,
+    fontSize: 12,
   },
   tierPills: {
     flexDirection: 'row',
     gap: 6,
   },
   tierPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 12,
-    borderWidth: hairlineWidth,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radii.pill,
   },
   tierPillText: {
-    fontFamily: fonts.sans,
+    fontFamily: fonts.sansMedium,
     fontSize: 11,
-    fontWeight: '500',
   },
   footer: {
     paddingHorizontal: space.lg,
     paddingVertical: space.md,
-    borderTopWidth: hairlineWidth,
+    borderTopWidth: 1,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
   },
   importBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: space.sm,
-    paddingVertical: 14,
-    borderRadius: 6,
+    paddingVertical: 16,
+    borderRadius: radii.pill,
   },
   importBtnText: {
-    fontFamily: fonts.sans,
-    fontSize: 14,
-    fontWeight: '600',
-    letterSpacing: 0.5,
+    fontFamily: fonts.sansSemi,
+    fontSize: 15,
   },
   primaryBtn: {
-    paddingHorizontal: space.xl,
-    paddingVertical: 12,
-    borderRadius: 4,
+    paddingHorizontal: 22,
+    paddingVertical: 13,
+    borderRadius: radii.pill,
   },
   primaryBtnText: {
-    fontFamily: fonts.sans,
-    fontSize: 13,
-    fontWeight: '600',
+    fontFamily: fonts.sansSemi,
+    fontSize: 14,
   },
   secondaryBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: space.xs,
-    paddingHorizontal: space.lg,
-    paddingVertical: 12,
-    borderRadius: 4,
-    borderWidth: hairlineWidth,
+    gap: space.xs + 2,
+    paddingHorizontal: 18,
+    paddingVertical: 13,
+    borderRadius: radii.pill,
   },
   secondaryBtnText: {
-    fontFamily: fonts.sans,
-    fontSize: 13,
-    fontWeight: '600',
+    fontFamily: fonts.sansSemi,
+    fontSize: 14,
   },
   codeBox: {
     padding: space.md,
-    borderRadius: 6,
-    borderWidth: hairlineWidth,
+    borderRadius: radii.lg,
+    borderWidth: 1,
   },
   codeText: {
-    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+    fontFamily: fonts.mono,
     fontSize: 12,
     lineHeight: 18,
   },

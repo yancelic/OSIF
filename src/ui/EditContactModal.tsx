@@ -16,6 +16,7 @@ import { Feather } from '@expo/vector-icons';
 import { useContacts, usePreferences } from '../context/AppContext';
 import { ContactWithDetails, EventType, PriorityTier } from '../types/index';
 import { PressableScale } from './PressableScale';
+import { SoftAura } from './SoftAura';
 import { haptic } from './haptics';
 import {
   formatDateInput,
@@ -27,7 +28,14 @@ import {
   parseDateInput,
   toggleReminderDay,
 } from './labels';
-import { fonts, hairlineWidth, space, type } from './theme';
+import {
+  fonts,
+  getCardShadow,
+  palette,
+  radii,
+  space,
+  type,
+} from './theme';
 
 interface Props {
   visible: boolean;
@@ -38,7 +46,9 @@ interface Props {
 
 export const EditContactModal: React.FC<Props> = ({ visible, contact, onClose, onUpdated }) => {
   const { updateContactFull } = useContacts();
-  const { colors, language, t } = usePreferences();
+  const { colors, themeMode, language, t } = usePreferences();
+  const isDark = themeMode === 'dark';
+  const cardShadow = useMemo(() => getCardShadow(colors, themeMode), [colors, themeMode]);
 
   const [formName, setFormName] = useState('');
   const [formDate, setFormDate] = useState('');
@@ -66,13 +76,11 @@ export const EditContactModal: React.FC<Props> = ({ visible, contact, onClose, o
   );
 
   const tierOptions = useMemo(() => getTierOptions(language), [language]);
-
   const reminderDayOptions = useMemo(() => getReminderDayOptions(language), [language]);
 
   useEffect(() => {
     if (contact) {
       setFormName(contact.name || '');
-      // Format birth date into input format
       const y = contact.birth_year ? String(contact.birth_year) : '';
       const m = String(contact.birth_month).padStart(2, '0');
       const d = String(contact.birth_day).padStart(2, '0');
@@ -176,9 +184,15 @@ export const EditContactModal: React.FC<Props> = ({ visible, contact, onClose, o
     }
   };
 
+  const activePillBg = isDark ? colors.blush : colors.ink;
+  const activePillFg = isDark ? colors.onBlush : palette.frozenWater;
+  const primaryBtnBg = isDark ? colors.mint : colors.accent;
+  const primaryBtnFg = isDark ? colors.onMint : colors.onAccent;
+
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={[styles.screen, { backgroundColor: colors.canvas }]}>
+        <SoftAura variant="modal" />
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
           <ScrollView
             contentContainerStyle={[styles.content, { paddingBottom: space.xxl * 2 }]}
@@ -188,32 +202,53 @@ export const EditContactModal: React.FC<Props> = ({ visible, contact, onClose, o
           >
             {/* Üst Bar */}
             <View style={styles.modalTop}>
-              <Text style={[type.eyebrow, { color: colors.inkMuted }]}>{t('editContactModalTitle')}</Text>
-              <PressableScale onPress={onClose} hitSlop={12} accessibilityLabel={t('close')}>
-                <Feather name="x" size={22} color={colors.ink} />
+              <View style={[styles.eyebrowPill, { backgroundColor: colors.surfaceBlush }]}>
+                <Text style={[styles.eyebrowPillText, { color: colors.accent }]}>
+                  {t('editContactModalTitle')}
+                </Text>
+              </View>
+              <PressableScale
+                onPress={onClose}
+                hitSlop={10}
+                style={[styles.closeCircleBtn, { backgroundColor: colors.surfaceSoft }]}
+                accessibilityLabel={t('close')}
+              >
+                <Feather name="x" size={18} color={colors.ink} />
               </PressableScale>
             </View>
 
-            <Text style={[type.display, { marginVertical: space.md, color: colors.ink }]}>
+            <Text style={[type.display, { marginTop: space.md, marginBottom: space.md, color: colors.ink }]}>
               {language === 'en' ? 'Update\ndetails' : 'Bilgileri\ngüncelle'}
             </Text>
 
             {/* İsim */}
-            <View style={{ marginTop: space.md }}>
-              <Text style={[type.eyebrow, { color: colors.inkMuted }]}>{t('name')}</Text>
+            <View style={styles.fieldBlock}>
+              <Text style={[type.eyebrow, { color: colors.inkMuted, marginBottom: space.xs + 2 }]}>
+                {t('name')}
+              </Text>
               <TextInput
                 value={formName}
                 onChangeText={setFormName}
                 placeholder={t('namePlaceholder')}
                 placeholderTextColor={colors.inkFaint}
                 selectionColor={colors.accent}
-                style={[styles.input, { color: colors.ink, borderBottomColor: colors.ink, fontSize: 24 }]}
+                style={[
+                  styles.filledInput,
+                  styles.nameInput,
+                  {
+                    backgroundColor: colors.surface,
+                    color: colors.ink,
+                    borderColor: colors.borderSoft,
+                  },
+                ]}
               />
             </View>
 
             {/* Tarih */}
-            <View style={{ marginTop: space.lg }}>
-              <Text style={[type.eyebrow, { color: colors.inkMuted }]}>{dateConfig.label}</Text>
+            <View style={styles.fieldBlock}>
+              <Text style={[type.eyebrow, { color: colors.inkMuted, marginBottom: space.xs + 2 }]}>
+                {dateConfig.label}
+              </Text>
               <TextInput
                 value={formDate}
                 onChangeText={(text) => setFormDate(formatDateInput(text, dateConfig))}
@@ -222,53 +257,111 @@ export const EditContactModal: React.FC<Props> = ({ visible, contact, onClose, o
                 selectionColor={colors.accent}
                 keyboardType="numeric"
                 maxLength={10}
-                style={[styles.input, { color: colors.ink, borderBottomColor: colors.ink }]}
+                style={[
+                  styles.filledInput,
+                  {
+                    backgroundColor: colors.surface,
+                    color: colors.ink,
+                    borderColor: colors.borderSoft,
+                  },
+                ]}
               />
             </View>
 
             {/* Etkinlik Türü */}
-            <Text style={[type.eyebrow, { marginTop: space.lg, color: colors.inkMuted }]}>{t('eventType')}</Text>
-            <View style={styles.tabRow}>
-              {eventTypeOptions.map((opt) => (
-                <PressableScale
-                  key={opt.key}
-                  hapticProfile="selection"
-                  onPress={() => setFormEventType(opt.key)}
-                  style={styles.tabItem}
-                >
-                  <Text style={[styles.tabText, { color: colors.inkFaint }, formEventType === opt.key && { color: colors.ink, fontFamily: fonts.serif }]}>
-                    {opt.label}
-                  </Text>
-                  <View style={[styles.tabLine, formEventType === opt.key && { backgroundColor: colors.accent }]} />
-                </PressableScale>
-              ))}
+            <View style={styles.fieldBlock}>
+              <Text style={[type.eyebrow, { color: colors.inkMuted, marginBottom: space.sm }]}>
+                {t('eventType')}
+              </Text>
+              <View style={styles.pillRow}>
+                {eventTypeOptions.map((opt) => {
+                  const selected = formEventType === opt.key;
+                  return (
+                    <PressableScale
+                      key={opt.key}
+                      inScrollView
+                      hapticProfile="selection"
+                      scaleTo={0.95}
+                      onPress={() => setFormEventType(opt.key)}
+                      style={[
+                        styles.selectorPill,
+                        {
+                          backgroundColor: selected ? activePillBg : colors.surface,
+                          borderColor: selected ? activePillBg : colors.hairline,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.selectorPillText,
+                          {
+                            color: selected ? activePillFg : colors.inkMuted,
+                            fontFamily: selected ? fonts.sansSemi : fonts.sansMedium,
+                          },
+                        ]}
+                      >
+                        {opt.label}
+                      </Text>
+                    </PressableScale>
+                  );
+                })}
+              </View>
             </View>
 
             {/* Yakınlık Derecesi */}
-            <Text style={[type.eyebrow, { marginTop: space.lg, color: colors.inkMuted }]}>{t('relationshipTier')}</Text>
-            <View style={styles.tabRow}>
-              {tierOptions.map((item) => (
-                <PressableScale
-                  key={item.value}
-                  hapticProfile="selection"
-                  onPress={() => setFormTier(item.value)}
-                  style={styles.tabItem}
-                >
-                  <Text style={[styles.tabText, { color: colors.inkFaint }, formTier === item.value && { color: colors.ink, fontFamily: fonts.serif }]}>
-                    {item.label}
-                  </Text>
-                  <View style={[styles.tabLine, formTier === item.value && { backgroundColor: colors.accent }]} />
-                </PressableScale>
-              ))}
+            <View style={styles.fieldBlock}>
+              <Text style={[type.eyebrow, { color: colors.inkMuted, marginBottom: space.sm }]}>
+                {t('relationshipTier')}
+              </Text>
+              <View style={styles.pillRow}>
+                {tierOptions.map((item) => {
+                  const selected = formTier === item.value;
+                  return (
+                    <PressableScale
+                      key={item.value}
+                      inScrollView
+                      hapticProfile="selection"
+                      scaleTo={0.95}
+                      onPress={() => setFormTier(item.value)}
+                      style={[
+                        styles.selectorPill,
+                        {
+                          backgroundColor: selected ? activePillBg : colors.surface,
+                          borderColor: selected ? activePillBg : colors.hairline,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.selectorPillText,
+                          {
+                            color: selected ? activePillFg : colors.inkMuted,
+                            fontFamily: selected ? fonts.sansSemi : fonts.sansMedium,
+                          },
+                        ]}
+                      >
+                        {item.label}
+                      </Text>
+                    </PressableScale>
+                  );
+                })}
+              </View>
             </View>
 
             {/* Hediye Alınacak mı? Seçeneği */}
             <PressableScale
+              inScrollView
               onPress={() => {
                 haptic('selection');
                 setFormBuyGift(!formBuyGift);
               }}
-              style={[styles.giftToggleBox, { backgroundColor: colors.bone }]}
+              style={[
+                styles.giftToggleBox,
+                {
+                  backgroundColor: formBuyGift ? colors.surfaceMint : colors.surface,
+                  borderColor: formBuyGift ? colors.mint : colors.hairline,
+                },
+              ]}
             >
               <View style={{ flex: 1, paddingRight: space.md }}>
                 <Text style={[styles.giftToggleTitle, { color: colors.ink }]}>
@@ -278,18 +371,23 @@ export const EditContactModal: React.FC<Props> = ({ visible, contact, onClose, o
                   {formBuyGift ? t('giftTrackingNoticeEnabled') : t('giftTrackingNoticeDisabled')}
                 </Text>
               </View>
-              <Feather
-                name={formBuyGift ? 'check-square' : 'square'}
-                size={22}
-                color={formBuyGift ? colors.accent : colors.inkMuted}
-              />
+              <View
+                style={[
+                  styles.checkCircle,
+                  {
+                    backgroundColor: formBuyGift ? colors.mint : colors.surfaceSoft,
+                  },
+                ]}
+              >
+                {formBuyGift && <Feather name="check" size={14} color={colors.onMint} />}
+              </View>
             </PressableScale>
 
             {/* Bütçe & Harcama (Yalnızca hediye takibi açıksa) */}
             {formBuyGift && (
-              <View style={{ flexDirection: 'row', gap: space.lg, marginTop: space.lg }}>
+              <View style={{ flexDirection: 'row', gap: space.md, marginTop: space.lg }}>
                 <View style={{ flex: 1 }}>
-                  <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
+                  <Text style={[type.eyebrow, { color: colors.inkMuted, marginBottom: space.xs + 2 }]}>
                     {t('targetBudget')}
                   </Text>
                   <TextInput
@@ -299,11 +397,18 @@ export const EditContactModal: React.FC<Props> = ({ visible, contact, onClose, o
                     placeholderTextColor={colors.inkFaint}
                     keyboardType="numeric"
                     selectionColor={colors.accent}
-                    style={[styles.input, { color: colors.ink, borderBottomColor: colors.ink }]}
+                    style={[
+                      styles.filledInput,
+                      {
+                        backgroundColor: colors.surface,
+                        color: colors.ink,
+                        borderColor: colors.borderSoft,
+                      },
+                    ]}
                   />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
+                  <Text style={[type.eyebrow, { color: colors.inkMuted, marginBottom: space.xs + 2 }]}>
                     {t('spentBudget')}
                   </Text>
                   <TextInput
@@ -313,26 +418,48 @@ export const EditContactModal: React.FC<Props> = ({ visible, contact, onClose, o
                     placeholderTextColor={colors.inkFaint}
                     keyboardType="numeric"
                     selectionColor={colors.accent}
-                    style={[styles.input, { color: colors.ink, borderBottomColor: colors.ink }]}
+                    style={[
+                      styles.filledInput,
+                      {
+                        backgroundColor: colors.surface,
+                        color: colors.ink,
+                        borderColor: colors.borderSoft,
+                      },
+                    ]}
                   />
                 </View>
               </View>
             )}
 
             {/* Özel Hatırlatma Ayarları */}
-            <View style={{ marginTop: space.xl, paddingVertical: space.md, borderTopWidth: hairlineWidth, borderTopColor: colors.hairline }}>
+            <View
+              style={[
+                styles.reminderCard,
+                { backgroundColor: colors.surface, borderColor: colors.hairline },
+                cardShadow,
+              ]}
+            >
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
+                <Text style={[type.eyebrow, { color: colors.ink }]}>
                   {t('customReminderDays')}
                 </Text>
                 <PressableScale
+                  inScrollView
                   onPress={() => {
                     haptic('selection');
                     setUseCustomReminders(!useCustomReminders);
                   }}
-                  style={styles.toggleBtn}
+                  style={[
+                    styles.togglePill,
+                    { backgroundColor: useCustomReminders ? colors.surfaceBlush : colors.surfaceSoft },
+                  ]}
                 >
-                  <Text style={[styles.toggleText, { color: useCustomReminders ? colors.accent : colors.inkFaint }]}>
+                  <Text
+                    style={[
+                      styles.toggleText,
+                      { color: useCustomReminders ? colors.accent : colors.inkMuted },
+                    ]}
+                  >
                     {useCustomReminders ? t('customActive') : t('defaultRules')}
                   </Text>
                 </PressableScale>
@@ -349,13 +476,25 @@ export const EditContactModal: React.FC<Props> = ({ visible, contact, onClose, o
                       return (
                         <PressableScale
                           key={item.days}
+                          inScrollView
                           onPress={() => toggleDayOption(item.days)}
                           style={[
                             styles.chip,
-                            { borderColor: selected ? colors.accent : colors.hairline, backgroundColor: selected ? colors.bone : 'transparent' },
+                            {
+                              borderColor: selected ? colors.accent : colors.hairline,
+                              backgroundColor: selected ? colors.surfaceBlush : colors.surface,
+                            },
                           ]}
                         >
-                          <Text style={[styles.chipText, { color: selected ? colors.accent : colors.inkMuted }]}>
+                          <Text
+                            style={[
+                              styles.chipText,
+                              {
+                                color: selected ? colors.accent : colors.inkMuted,
+                                fontFamily: selected ? fonts.sansSemi : fonts.sansMedium,
+                              },
+                            ]}
+                          >
                             {item.label}
                           </Text>
                         </PressableScale>
@@ -375,7 +514,14 @@ export const EditContactModal: React.FC<Props> = ({ visible, contact, onClose, o
                       placeholderTextColor={colors.inkFaint}
                       keyboardType="numbers-and-punctuation"
                       maxLength={5}
-                      style={[styles.timeInput, { color: colors.ink, borderBottomColor: colors.ink }]}
+                      style={[
+                        styles.timeInput,
+                        {
+                          backgroundColor: colors.surfaceSoft,
+                          color: colors.ink,
+                          borderColor: colors.borderSoft,
+                        },
+                      ]}
                     />
                   </View>
                 </View>
@@ -384,9 +530,9 @@ export const EditContactModal: React.FC<Props> = ({ visible, contact, onClose, o
 
             {/* Beden & Ayakkabı (Yalnızca hediye takibi açıksa) */}
             {formBuyGift && (
-              <View style={{ flexDirection: 'row', gap: space.lg, marginTop: space.md }}>
+              <View style={{ flexDirection: 'row', gap: space.md, marginTop: space.lg }}>
                 <View style={{ flex: 1 }}>
-                  <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
+                  <Text style={[type.eyebrow, { color: colors.inkMuted, marginBottom: space.xs + 2 }]}>
                     {t('clothingSize')}
                   </Text>
                   <TextInput
@@ -394,11 +540,19 @@ export const EditContactModal: React.FC<Props> = ({ visible, contact, onClose, o
                     onChangeText={setFormClothing}
                     placeholder="M"
                     placeholderTextColor={colors.inkFaint}
-                    style={[styles.input, { color: colors.ink, borderBottomColor: colors.ink }]}
+                    selectionColor={colors.accent}
+                    style={[
+                      styles.filledInput,
+                      {
+                        backgroundColor: colors.surface,
+                        color: colors.ink,
+                        borderColor: colors.borderSoft,
+                      },
+                    ]}
                   />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
+                  <Text style={[type.eyebrow, { color: colors.inkMuted, marginBottom: space.xs + 2 }]}>
                     {t('shoeSize')}
                   </Text>
                   <TextInput
@@ -406,7 +560,15 @@ export const EditContactModal: React.FC<Props> = ({ visible, contact, onClose, o
                     onChangeText={setFormShoes}
                     placeholder="42"
                     placeholderTextColor={colors.inkFaint}
-                    style={[styles.input, { color: colors.ink, borderBottomColor: colors.ink }]}
+                    selectionColor={colors.accent}
+                    style={[
+                      styles.filledInput,
+                      {
+                        backgroundColor: colors.surface,
+                        color: colors.ink,
+                        borderColor: colors.borderSoft,
+                      },
+                    ]}
                   />
                 </View>
               </View>
@@ -414,16 +576,18 @@ export const EditContactModal: React.FC<Props> = ({ visible, contact, onClose, o
 
             {/* Kaydet Butonu */}
             <PressableScale
+              inScrollView
               onPress={handleSave}
               disabled={isSubmitting}
               hapticProfile="medium"
               style={[
                 styles.saveBtn,
-                { backgroundColor: colors.ink, marginTop: space.xxl },
+                { backgroundColor: primaryBtnBg, marginTop: space.xl },
+                cardShadow,
                 isSubmitting && { opacity: 0.6 },
               ]}
             >
-              <Text style={[styles.saveBtnText, { color: colors.canvas }]}>
+              <Text style={[styles.saveBtnText, { color: primaryBtnFg }]}>
                 {isSubmitting
                   ? t('saving')
                   : (language === 'en' ? 'Save Changes' : 'Değişiklikleri Kaydet')}
@@ -438,52 +602,112 @@ export const EditContactModal: React.FC<Props> = ({ visible, contact, onClose, o
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  content: { paddingHorizontal: space.lg, paddingTop: space.xl },
+  content: { paddingHorizontal: space.lg, paddingTop: space.md },
   modalTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  input: {
-    fontFamily: fonts.serif,
-    fontSize: 18,
-    lineHeight: 26,
-    paddingVertical: space.sm,
-    borderBottomWidth: 1,
-  },
-  timeInput: {
-    fontFamily: fonts.serif,
-    fontSize: 18,
-    width: 70,
-    textAlign: 'center',
-    paddingVertical: 4,
-    borderBottomWidth: 1,
-  },
-  tabRow: { flexDirection: 'row', flexWrap: 'wrap', marginTop: space.sm },
-  tabItem: { marginRight: space.lg, paddingVertical: space.sm },
-  tabText: { fontFamily: fonts.sans, fontSize: 15 },
-  tabLine: { height: 2, marginTop: 4, backgroundColor: 'transparent' },
-  toggleBtn: { paddingVertical: 4, paddingHorizontal: 8 },
-  toggleText: { fontFamily: fonts.sans, fontSize: 12, letterSpacing: 0.5 },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  chip: {
+  eyebrowPill: {
     paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderWidth: 1,
-    borderRadius: 16,
+    paddingVertical: 5,
+    borderRadius: radii.pill,
   },
-  chipText: { fontFamily: fonts.sans, fontSize: 12 },
-  saveBtn: {
-    flexDirection: 'row',
+  eyebrowPillText: {
+    fontFamily: fonts.sansSemi,
+    fontSize: 12,
+  },
+  closeCircleBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 15,
-    borderRadius: 4,
   },
-  saveBtnText: { fontFamily: fonts.sans, fontSize: 14, letterSpacing: 0.6, fontWeight: '600' },
+  fieldBlock: {
+    marginTop: space.lg,
+  },
+  filledInput: {
+    fontFamily: fonts.sansMedium,
+    fontSize: 16,
+    lineHeight: 22,
+    paddingHorizontal: 16,
+    paddingVertical: 13,
+    borderRadius: radii.md,
+    borderWidth: 1,
+  },
+  nameInput: {
+    fontFamily: fonts.display,
+    fontSize: 20,
+    lineHeight: 26,
+  },
+  pillRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: space.sm,
+  },
+  selectorPill: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+  },
+  selectorPillText: {
+    fontFamily: fonts.sansMedium,
+    fontSize: 13,
+  },
   giftToggleBox: {
     padding: space.md,
-    borderRadius: 8,
+    borderRadius: radii.lg,
+    borderWidth: 1,
     marginTop: space.lg,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  giftToggleTitle: { fontFamily: fonts.serif, fontSize: 15 },
+  giftToggleTitle: { fontFamily: fonts.display, fontSize: 16 },
+  checkCircle: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  reminderCard: {
+    marginTop: space.lg,
+    padding: space.md,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+  },
+  togglePill: {
+    paddingVertical: 5,
+    paddingHorizontal: 11,
+    borderRadius: radii.pill,
+  },
+  toggleText: { fontFamily: fonts.sansSemi, fontSize: 12 },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  chip: {
+    paddingHorizontal: 13,
+    paddingVertical: 7,
+    borderWidth: 1,
+    borderRadius: radii.pill,
+  },
+  chipText: { fontFamily: fonts.sansMedium, fontSize: 12 },
+  timeInput: {
+    fontFamily: fonts.display,
+    fontSize: 16,
+    width: 82,
+    textAlign: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: radii.sm,
+    borderWidth: 1,
+  },
+  saveBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 16,
+    borderRadius: radii.pill,
+  },
+  saveBtnText: {
+    fontFamily: fonts.sansSemi,
+    fontSize: 15,
+  },
 });
