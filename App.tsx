@@ -1,72 +1,163 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BackHandler,
-  NativeScrollEvent,
-  NativeSyntheticEvent,
-  ScrollView,
+  Keyboard,
+  StatusBar,
   StyleSheet,
   Text,
-  useWindowDimensions,
   View,
 } from 'react-native';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { AppProvider, useApp } from './src/context/AppContext';
+import {
+  AppProvider,
+  usePreferences,
+  useScreenNavigation,
+} from './src/context/AppContext';
 import { DashboardScreen } from './src/screens/DashboardScreen';
 import { ContactDetailScreen } from './src/screens/ContactDetailScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { DebugScreen } from './src/screens/DebugScreen';
+import { ScreenType } from './src/types';
 import { OSIFSplash } from './src/ui/OSIFSplash';
 import { PressableScale } from './src/ui/PressableScale';
-import { getThemeColors, fonts, hairlineWidth, space } from './src/ui/theme';
-import { t } from './src/utils/i18n';
+import { ThemeColors, fonts, hairlineWidth } from './src/ui/theme';
 
-const SCREENS = ['dashboard', 'contact_detail', 'settings', 'debug'] as const;
-const SCREEN_INDEXES: Record<string, number> = {
-  dashboard: 0,
-  contact_detail: 1,
-  settings: 2,
-  debug: 3,
-};
-
-const TabItem: React.FC<{
+const TabItem = React.memo<{
   label: string;
   active: boolean;
   onPress: () => void;
-  colors: ReturnType<typeof getThemeColors>;
-}> = ({ label, active, onPress, colors }) => (
-  <PressableScale
-    onPress={onPress}
-    hitSlop={14}
-    hapticProfile="light"
-    scaleTo={0.94}
-    style={styles.tab}
-    accessibilityRole="tab"
-    accessibilityState={{ selected: active }}
-  >
-    <Text style={[styles.tabText, { color: colors.inkFaint }, active && { color: colors.ink, fontWeight: '600' }]}>
-      {label}
-    </Text>
-    <View style={[styles.tabLine, active && { backgroundColor: colors.accent }]} />
-  </PressableScale>
-);
+  colors: ThemeColors;
+}>(({ label, active, onPress, colors }) => {
+  const indicator = useSharedValue(active ? 1 : 0);
+  const mountedRef = useRef(false);
+
+  useEffect(() => {
+    if (!mountedRef.current) {
+      mountedRef.current = true;
+      indicator.value = active ? 1 : 0;
+      return;
+    }
+    indicator.value = withTiming(active ? 1 : 0, {
+      duration: 150,
+      easing: Easing.out(Easing.cubic),
+    });
+  }, [active, indicator]);
+
+  const lineStyle = useAnimatedStyle(() => ({
+    opacity: indicator.value,
+    transform: [{ scaleX: indicator.value }],
+  }));
+
+  return (
+    <PressableScale
+      onPress={onPress}
+      hitSlop={{ top: 6, bottom: 6, left: 0, right: 0 }}
+      hapticProfile="light"
+      scaleTo={0.94}
+      style={styles.tab}
+      accessibilityRole="tab"
+      accessibilityState={{ selected: active }}
+    >
+      <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.85}
+        style={[
+          styles.tabText,
+          { color: colors.inkFaint },
+          active && { color: colors.ink, fontWeight: '600' },
+        ]}
+      >
+        {label}
+      </Text>
+      <Animated.View
+        style={[styles.tabLine, { backgroundColor: colors.accent }, lineStyle]}
+      />
+    </PressableScale>
+  );
+});
+
+const TabPane = React.memo<{
+  active: boolean;
+  backgroundColor: string;
+  initialVisible?: boolean;
+  Component: React.ComponentType;
+}>(({ active, backgroundColor, initialVisible = false, Component }) => {
+  const opacity = useSharedValue(initialVisible ? 1 : 0);
+  const isFirstRender = useRef(true);
+
+  useEffect(() => {
+    if (isFirstRender.current) {
+      isFirstRender.current = false;
+      if (!initialVisible && active) {
+        opacity.value = 0;
+        opacity.value = withTiming(1, {
+          duration: 120,
+          easing: Easing.out(Easing.quad),
+        });
+      } else {
+        opacity.value = active ? 1 : 0;
+      }
+      return;
+    }
+
+    if (active) {
+      opacity.value = 0;
+      opacity.value = withTiming(1, {
+        duration: 120,
+        easing: Easing.out(Easing.quad),
+      });
+    } else {
+      opacity.value = 0;
+    }
+  }, [active, initialVisible, opacity]);
+
+  const enterStyle = useAnimatedStyle(() => ({
+    opacity: opacity.value,
+  }));
+
+  return (
+    <View
+      pointerEvents={active ? 'auto' : 'none'}
+      accessibilityElementsHidden={!active}
+      importantForAccessibility={active ? 'auto' : 'no-hide-descendants'}
+      style={[
+        StyleSheet.absoluteFill,
+        active ? styles.paneActive : styles.paneHidden,
+      ]}
+    >
+      <Animated.View style={[styles.paneInner, { backgroundColor }, enterStyle]}>
+        <Component />
+      </Animated.View>
+    </View>
+  );
+});
 
 const MainNavigator: React.FC = () => {
-  const { activeScreen, navigateTo, selectContact, selectedContactId, themeMode, language, isDevMode } = useApp();
-  const colors = getThemeColors(themeMode);
-  const { width } = useWindowDimensions();
-  const scrollRef = useRef<ScrollView>(null);
-  const isProgrammaticScroll = useRef(false);
+  const { activeScreen, navigateTo, selectContact, selectedContactId } =
+    useScreenNavigation();
+  const { themeMode, colors, isDevMode, t } = usePreferences();
 
-  const screens = isDevMode
-    ? (['dashboard', 'contact_detail', 'settings', 'debug'] as const)
-    : (['dashboard', 'contact_detail', 'settings'] as const);
+  const [visited, setVisited] = useState<Record<ScreenType, boolean>>({
+    dashboard: true,
+    contact_detail: false,
+    settings: false,
+    debug: false,
+  });
 
-  const screenIndexes: Record<string, number> = {
-    dashboard: 0,
-    contact_detail: 1,
-    settings: 2,
-    ...(isDevMode ? { debug: 3 } : {}),
-  };
+  useEffect(() => {
+    setVisited((prev) => (prev[activeScreen] ? prev : { ...prev, [activeScreen]: true }));
+  }, [activeScreen]);
+
+  useEffect(() => {
+    Keyboard.dismiss();
+  }, [activeScreen]);
 
   // Eğer geliştirici modu kapalıysa ve aktif ekran debug ise Dashboard'a yönlendir
   useEffect(() => {
@@ -74,15 +165,6 @@ const MainNavigator: React.FC = () => {
       navigateTo('dashboard');
     }
   }, [isDevMode, activeScreen, navigateTo]);
-
-  // Sekme veya kişi tıklamalarında hedefe animasyonlu kay
-  useEffect(() => {
-    const targetIndex = screenIndexes[activeScreen];
-    if (targetIndex !== undefined && scrollRef.current && width > 0) {
-      isProgrammaticScroll.current = true;
-      scrollRef.current.scrollTo({ x: targetIndex * width, animated: true });
-    }
-  }, [activeScreen, width, isDevMode]);
 
   // Android Donanım Geri Tuşu: İç menüdeysek (seçili kişi) dışa dön, değilse ve ana menüde değilsek Dashboard'a dön
   useEffect(() => {
@@ -102,62 +184,103 @@ const MainNavigator: React.FC = () => {
     return () => backSubscription.remove();
   }, [selectedContactId, activeScreen, selectContact, navigateTo]);
 
-  const handleMomentumScrollEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const offsetX = e.nativeEvent.contentOffset.x;
-    const pageIndex = Math.round(offsetX / width);
-    const target = screens[pageIndex];
-    if (target && target !== activeScreen) {
-      navigateTo(target);
-    }
-    isProgrammaticScroll.current = false;
-  };
+  const handleDashboardPress = useCallback(() => {
+    navigateTo('dashboard');
+  }, [navigateTo]);
 
-  const handleContactsTabPress = () => {
+  const handleContactsTabPress = useCallback(() => {
     if (activeScreen === 'contact_detail' && selectedContactId) {
       selectContact(null);
     } else {
       navigateTo('contact_detail');
     }
-  };
+  }, [activeScreen, selectedContactId, selectContact, navigateTo]);
+
+  const handleSettingsPress = useCallback(() => {
+    navigateTo('settings');
+  }, [navigateTo]);
+
+  const handleDebugPress = useCallback(() => {
+    navigateTo('debug');
+  }, [navigateTo]);
+
+  const mountDashboard = visited.dashboard || activeScreen === 'dashboard';
+  const mountContacts = visited.contact_detail || activeScreen === 'contact_detail';
+  const mountSettings = visited.settings || activeScreen === 'settings';
+  const mountDebug = isDevMode && (visited.debug || activeScreen === 'debug');
 
   return (
     <View style={[styles.root, { backgroundColor: colors.canvas }]}>
-      <ScrollView
-        ref={scrollRef}
-        horizontal
-        pagingEnabled={true}
-        directionalLockEnabled={true}
-        showsHorizontalScrollIndicator={false}
-        bounces={false}
-        scrollEnabled={!selectedContactId}
-        scrollEventThrottle={16}
-        onMomentumScrollEnd={handleMomentumScrollEnd}
-        style={{ flex: 1 }}
-        contentContainerStyle={{ width: width * screens.length }}
-      >
-        <View style={{ width, flex: 1 }}>
-          <DashboardScreen />
-        </View>
-        <View style={{ width, flex: 1 }}>
-          <ContactDetailScreen />
-        </View>
-        <View style={{ width, flex: 1 }}>
-          <SettingsScreen />
-        </View>
-        {isDevMode && (
-          <View style={{ width, flex: 1 }}>
-            <DebugScreen />
-          </View>
-        )}
-      </ScrollView>
+      <StatusBar
+        barStyle={themeMode === 'dark' ? 'light-content' : 'dark-content'}
+        backgroundColor={colors.canvas}
+      />
 
-      <SafeAreaView style={[styles.tabBar, { backgroundColor: colors.canvas, borderTopColor: colors.hairline }]} edges={['bottom', 'left', 'right']}>
+      <View style={styles.stage}>
+        {mountDashboard && (
+          <TabPane
+            active={activeScreen === 'dashboard'}
+            backgroundColor={colors.canvas}
+            initialVisible
+            Component={DashboardScreen}
+          />
+        )}
+        {mountContacts && (
+          <TabPane
+            active={activeScreen === 'contact_detail'}
+            backgroundColor={colors.canvas}
+            Component={ContactDetailScreen}
+          />
+        )}
+        {mountSettings && (
+          <TabPane
+            active={activeScreen === 'settings'}
+            backgroundColor={colors.canvas}
+            Component={SettingsScreen}
+          />
+        )}
+        {mountDebug && (
+          <TabPane
+            active={activeScreen === 'debug'}
+            backgroundColor={colors.canvas}
+            Component={DebugScreen}
+          />
+        )}
+      </View>
+
+      <SafeAreaView
+        style={[
+          styles.tabBar,
+          { backgroundColor: colors.canvas, borderTopColor: colors.hairline },
+        ]}
+        edges={['bottom', 'left', 'right']}
+      >
         <View style={styles.tabRow}>
-          <TabItem label={t('tabUpcoming', language)} active={activeScreen === 'dashboard'} onPress={() => navigateTo('dashboard')} colors={colors} />
-          <TabItem label={t('tabContacts', language)} active={activeScreen === 'contact_detail'} onPress={handleContactsTabPress} colors={colors} />
-          <TabItem label={t('tabSettings', language)} active={activeScreen === 'settings'} onPress={() => navigateTo('settings')} colors={colors} />
+          <TabItem
+            label={t('tabUpcoming')}
+            active={activeScreen === 'dashboard'}
+            onPress={handleDashboardPress}
+            colors={colors}
+          />
+          <TabItem
+            label={t('tabContacts')}
+            active={activeScreen === 'contact_detail'}
+            onPress={handleContactsTabPress}
+            colors={colors}
+          />
+          <TabItem
+            label={t('tabSettings')}
+            active={activeScreen === 'settings'}
+            onPress={handleSettingsPress}
+            colors={colors}
+          />
           {isDevMode && (
-            <TabItem label={t('tabDeveloper', language)} active={activeScreen === 'debug'} onPress={() => navigateTo('debug')} colors={colors} />
+            <TabItem
+              label={t('tabDeveloper')}
+              active={activeScreen === 'debug'}
+              onPress={handleDebugPress}
+              colors={colors}
+            />
           )}
         </View>
       </SafeAreaView>
@@ -183,10 +306,29 @@ export default function App() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  splashLayer: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 9999, elevation: 9999 },
+  stage: { flex: 1, position: 'relative', overflow: 'hidden' },
+  paneActive: { zIndex: 2, opacity: 1 },
+  paneHidden: { zIndex: 0, opacity: 0 },
+  paneInner: { flex: 1 },
+  splashLayer: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 9999,
+    elevation: 9999,
+  },
   tabBar: { borderTopWidth: hairlineWidth },
-  tabRow: { flexDirection: 'row', justifyContent: 'space-around', paddingTop: space.sm },
-  tab: { alignItems: 'center', paddingVertical: space.sm, paddingHorizontal: space.sm },
-  tabText: { fontFamily: fonts.sans, fontSize: 13, letterSpacing: 0.4 },
-  tabLine: { height: 2, width: 16, marginTop: 6, backgroundColor: 'transparent' },
+  tabRow: { flexDirection: 'row', alignItems: 'center' },
+  tab: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 4,
+    minHeight: 48,
+  },
+  tabText: { fontFamily: fonts.sans, fontSize: 13, letterSpacing: 0.3 },
+  tabLine: { height: 2, width: 18, marginTop: 5, borderRadius: 1 },
 });

@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
-import { useApp } from '../context/AppContext';
+import { useContacts, usePreferences } from '../context/AppContext';
 import { ContactWithDetails, EventType, PriorityTier } from '../types/index';
 import { PressableScale } from './PressableScale';
 import { haptic } from './haptics';
@@ -27,7 +27,7 @@ import {
   parseDateInput,
   toggleReminderDay,
 } from './labels';
-import { getThemeColors, fonts, hairlineWidth, space, type } from './theme';
+import { fonts, hairlineWidth, space, type } from './theme';
 
 interface Props {
   visible: boolean;
@@ -37,8 +37,8 @@ interface Props {
 }
 
 export const EditContactModal: React.FC<Props> = ({ visible, contact, onClose, onUpdated }) => {
-  const { updateContactFull, themeMode, language, t } = useApp();
-  const colors = getThemeColors(themeMode);
+  const { updateContactFull } = useContacts();
+  const { colors, language, t } = usePreferences();
 
   const [formName, setFormName] = useState('');
   const [formDate, setFormDate] = useState('');

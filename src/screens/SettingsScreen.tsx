@@ -3,6 +3,7 @@ import {
   Alert,
   Modal,
   Platform,
+  Pressable,
   ScrollView,
   Share,
   StyleSheet,
@@ -12,11 +13,15 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
-import { useApp } from '../context/AppContext';
+import {
+  useContacts,
+  useNotifications,
+  usePreferences,
+} from '../context/AppContext';
 import { PressableScale } from '../ui/PressableScale';
 import { haptic } from '../ui/haptics';
-import { fonts, getThemeColors, hairlineWidth, space, type } from '../ui/theme';
-import { getGiftStatusLabel } from '../ui/labels';
+import { fonts, hairlineWidth, space, type } from '../ui/theme';
+import { formatShortDateTime, getGiftStatusLabel } from '../ui/labels';
 import { getZodiacName } from '../utils/astrology';
 import { pinOSIFWidget } from '../widgets/widgetTaskHandler';
 import { CalendarImportModal } from '../ui/CalendarImportModal';
@@ -38,26 +43,30 @@ const MONTH_NAMES_EN = [
   'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
 ];
 
-export const SettingsScreen: React.FC = () => {
+export const SettingsScreen: React.FC = React.memo(() => {
   const {
     contacts,
-    themeMode,
-    setThemeMode,
     exportDataJSON,
     importDataJSON,
+  } = useContacts();
+  const {
+    themeMode,
+    colors,
+    setThemeMode,
     language,
     setLanguage,
     isDevMode,
     toggleDevMode,
+    t,
+  } = usePreferences();
+  const {
     pendingNotifications,
     notificationDiagnostics,
     requestNotificationPermission,
     runRealAlarmTest,
     resyncAllNotifications,
     refreshNotificationDiagnostics,
-    t,
-  } = useApp();
-  const colors = getThemeColors(themeMode);
+  } = useNotifications();
 
   const [importModalVisible, setImportModalVisible] = useState(false);
   const [calendarModalVisible, setCalendarModalVisible] = useState(false);
@@ -75,13 +84,7 @@ export const SettingsScreen: React.FC = () => {
       .filter((entry) => !isNaN(entry.ms) && entry.ms > nowMs)
       .sort((a, b) => a.ms - b.ms)[0];
     if (!upcoming) return null;
-    const d = new Date(upcoming.ms);
-    const formatted = d.toLocaleString(language === 'en' ? 'en-US' : 'tr-TR', {
-      day: '2-digit',
-      month: 'short',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+    const formatted = formatShortDateTime(new Date(upcoming.ms), language, false);
     return `${upcoming.item.contactName} · ${formatted}`;
   }, [pendingNotifications, language]);
 
@@ -297,10 +300,11 @@ export const SettingsScreen: React.FC = () => {
   };
 
   return (
-    <SafeAreaView style={[styles.screen, { backgroundColor: colors.canvas }]}>
+    <SafeAreaView style={[styles.screen, { backgroundColor: colors.canvas }]} edges={['top', 'left', 'right']}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <Text style={[type.eyebrow, { color: colors.inkMuted }]}>{t('configurationEyebrow')}</Text>
         <PressableScale
+          inScrollView
           onLongPress={async () => {
             const next = await toggleDevMode();
             haptic('success');
@@ -328,6 +332,7 @@ export const SettingsScreen: React.FC = () => {
           <Text style={[type.eyebrow, { color: colors.inkMuted }]}>{t('appearance')}</Text>
           <View style={[styles.themeRow, { marginTop: space.md }]}>
             <PressableScale
+              inScrollView
               onPress={() => {
                 haptic('selection');
                 setThemeMode('light');
@@ -348,6 +353,7 @@ export const SettingsScreen: React.FC = () => {
             </PressableScale>
 
             <PressableScale
+              inScrollView
               onPress={() => {
                 haptic('selection');
                 setThemeMode('dark');
@@ -376,6 +382,7 @@ export const SettingsScreen: React.FC = () => {
           </Text>
           <View style={[styles.themeRow, { marginTop: space.md }]}>
             <PressableScale
+              inScrollView
               onPress={() => {
                 haptic('selection');
                 setLanguage('tr');
@@ -396,6 +403,7 @@ export const SettingsScreen: React.FC = () => {
             </PressableScale>
 
             <PressableScale
+              inScrollView
               onPress={() => {
                 haptic('selection');
                 setLanguage('en');
@@ -420,7 +428,7 @@ export const SettingsScreen: React.FC = () => {
         {/* 3. Bildirimler ve Alarm Güvenilirliği */}
         <View style={[styles.section, { borderTopWidth: hairlineWidth, borderTopColor: colors.hairline }]}>
           <View style={styles.notifHeaderRow}>
-            <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
+            <Text style={[type.eyebrow, { color: colors.inkMuted, flex: 1, flexShrink: 1 }]}>
               {language === 'en' ? 'Notifications & Alarm Reliability' : 'Bildirimler ve Alarm Güvenilirliği'}
             </Text>
             <View style={[styles.enginePill, { backgroundColor: colors.bone, borderColor: colors.hairline }]}>
@@ -435,9 +443,14 @@ export const SettingsScreen: React.FC = () => {
           </View>
 
           <View style={[styles.diagCard, { backgroundColor: colors.bone, borderColor: colors.hairline }]}>
-            <PressableScale
+            <Pressable
               onPress={handleNotificationPermissionPress}
-              style={[styles.diagRow, { borderBottomColor: colors.hairline }]}
+              unstable_pressDelay={50}
+              style={({ pressed }) => [
+                styles.diagRow,
+                { borderBottomColor: colors.hairline },
+                pressed && { opacity: 0.65 },
+              ]}
             >
               <View style={{ flex: 1 }}>
                 <Text style={[styles.diagLabel, { color: colors.ink }]}>
@@ -464,17 +477,22 @@ export const SettingsScreen: React.FC = () => {
                   ? (language === 'en' ? 'OK' : 'Açık')
                   : (language === 'en' ? 'Fix' : 'Kapalı')}
               </Text>
-            </PressableScale>
+            </Pressable>
 
             {Platform.OS === 'android' && notificationDiagnostics.native && (
               <>
-                <PressableScale
+                <Pressable
                   onPress={async () => {
                     haptic('light');
                     await openExactAlarmSettingsAsync();
                     setTimeout(() => refreshNotificationDiagnostics(), 600);
                   }}
-                  style={[styles.diagRow, { borderBottomColor: colors.hairline }]}
+                  unstable_pressDelay={50}
+                  style={({ pressed }) => [
+                    styles.diagRow,
+                    { borderBottomColor: colors.hairline },
+                    pressed && { opacity: 0.65 },
+                  ]}
                 >
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.diagLabel, { color: colors.ink }]}>
@@ -500,15 +518,20 @@ export const SettingsScreen: React.FC = () => {
                       ? (language === 'en' ? 'OK' : 'Açık')
                       : (language === 'en' ? 'Required' : 'Gerekli')}
                   </Text>
-                </PressableScale>
+                </Pressable>
 
-                <PressableScale
+                <Pressable
                   onPress={async () => {
                     haptic('light');
                     await openBatteryOptimizationSettingsAsync();
                     setTimeout(() => refreshNotificationDiagnostics(), 600);
                   }}
-                  style={[styles.diagRow, { borderBottomColor: colors.hairline }]}
+                  unstable_pressDelay={50}
+                  style={({ pressed }) => [
+                    styles.diagRow,
+                    { borderBottomColor: colors.hairline },
+                    pressed && { opacity: 0.65 },
+                  ]}
                 >
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.diagLabel, { color: colors.ink }]}>
@@ -534,7 +557,7 @@ export const SettingsScreen: React.FC = () => {
                       ? (language === 'en' ? 'Free' : 'Serbest')
                       : (language === 'en' ? 'Restricted' : 'Kısıtlı')}
                   </Text>
-                </PressableScale>
+                </Pressable>
               </>
             )}
 
@@ -561,7 +584,7 @@ export const SettingsScreen: React.FC = () => {
               <View style={[styles.oemCard, { backgroundColor: colors.canvas, borderColor: colors.accent }]}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                   <Feather name="alert-triangle" size={15} color={colors.accent} />
-                  <Text style={[styles.oemTitle, { color: colors.ink }]}>
+                  <Text style={[styles.oemTitle, { color: colors.ink, flex: 1 }]}>
                     {notificationDiagnostics.native?.isXiaomiFamily
                       ? (language === 'en'
                           ? 'Xiaomi / Redmi / POCO (MIUI & HyperOS)'
@@ -582,6 +605,7 @@ export const SettingsScreen: React.FC = () => {
                 </Text>
                 <View style={styles.oemBtnRow}>
                   <PressableScale
+                    inScrollView
                     onPress={async () => {
                       haptic('light');
                       await openBatteryOptimizationSettingsAsync();
@@ -595,6 +619,7 @@ export const SettingsScreen: React.FC = () => {
                   </PressableScale>
                   {notificationDiagnostics.native?.isXiaomiFamily && (
                     <PressableScale
+                      inScrollView
                       onPress={async () => {
                         haptic('light');
                         await openXiaomiAutostartSettingsAsync();
@@ -611,6 +636,7 @@ export const SettingsScreen: React.FC = () => {
             )}
 
           <PressableScale
+            inScrollView
             onPress={handleRealAlarmTest}
             disabled={isTestingAlarm}
             style={[styles.addWidgetBtn, { backgroundColor: colors.ink, marginTop: space.md }]}
@@ -625,15 +651,17 @@ export const SettingsScreen: React.FC = () => {
             </Text>
           </PressableScale>
 
-          <PressableScale
+          <Pressable
             onPress={handleResyncAlarms}
             disabled={isSyncingAlarms}
-            style={[
+            unstable_pressDelay={50}
+            style={({ pressed }) => [
               styles.actionRow,
               { borderBottomColor: colors.hairline, marginTop: space.sm },
+              pressed && { opacity: 0.65 },
             ]}
           >
-            <View>
+            <View style={{ flex: 1, paddingRight: space.md }}>
               <Text style={[styles.actionTitle, { color: colors.ink }]}>
                 {isSyncingAlarms
                   ? (language === 'en' ? 'Syncing alarms...' : 'Alarmlar senkronize ediliyor...')
@@ -646,7 +674,7 @@ export const SettingsScreen: React.FC = () => {
               </Text>
             </View>
             <Feather name="refresh-cw" size={16} color={colors.ink} />
-          </PressableScale>
+          </Pressable>
 
           {notificationDiagnostics.lastError ? (
             <Text style={[type.meta, { color: colors.accent, fontSize: 12, marginTop: space.sm }]}>
@@ -664,11 +692,16 @@ export const SettingsScreen: React.FC = () => {
               : 'Cihazlar arası veri transferi ve güvenli yedekleme için JSON desteği.'}
           </Text>
 
-          <PressableScale
+          <Pressable
             onPress={handleExport}
-            style={[styles.actionRow, { borderBottomColor: colors.hairline }]}
+            unstable_pressDelay={50}
+            style={({ pressed }) => [
+              styles.actionRow,
+              { borderBottomColor: colors.hairline },
+              pressed && { opacity: 0.65 },
+            ]}
           >
-            <View>
+            <View style={{ flex: 1, paddingRight: space.md }}>
               <Text style={[styles.actionTitle, { color: colors.ink }]}>{t('exportJson')}</Text>
               <Text style={[type.meta, { color: colors.inkFaint, fontSize: 12 }]}>
                 {language === 'en'
@@ -677,13 +710,21 @@ export const SettingsScreen: React.FC = () => {
               </Text>
             </View>
             <Feather name="share" size={18} color={colors.ink} />
-          </PressableScale>
+          </Pressable>
 
-          <PressableScale
-            onPress={() => setImportModalVisible(true)}
-            style={[styles.actionRow, { borderBottomColor: colors.hairline }]}
+          <Pressable
+            onPress={() => {
+              haptic('light');
+              setImportModalVisible(true);
+            }}
+            unstable_pressDelay={50}
+            style={({ pressed }) => [
+              styles.actionRow,
+              { borderBottomColor: colors.hairline },
+              pressed && { opacity: 0.65 },
+            ]}
           >
-            <View>
+            <View style={{ flex: 1, paddingRight: space.md }}>
               <Text style={[styles.actionTitle, { color: colors.ink }]}>{t('importJson')}</Text>
               <Text style={[type.meta, { color: colors.inkFaint, fontSize: 12 }]}>
                 {language === 'en'
@@ -692,33 +733,49 @@ export const SettingsScreen: React.FC = () => {
               </Text>
             </View>
             <Feather name="download" size={18} color={colors.ink} />
-          </PressableScale>
+          </Pressable>
 
-          <PressableScale
-            onPress={() => setCalendarModalVisible(true)}
-            style={[styles.actionRow, { borderBottomColor: colors.hairline }]}
+          <Pressable
+            onPress={() => {
+              haptic('light');
+              setCalendarModalVisible(true);
+            }}
+            unstable_pressDelay={50}
+            style={({ pressed }) => [
+              styles.actionRow,
+              { borderBottomColor: colors.hairline },
+              pressed && { opacity: 0.65 },
+            ]}
           >
-            <View>
+            <View style={{ flex: 1, paddingRight: space.md }}>
               <Text style={[styles.actionTitle, { color: colors.ink }]}>{t('importCalendar')}</Text>
               <Text style={[type.meta, { color: colors.inkFaint, fontSize: 12 }]}>
                 {t('importCalendarDesc')}
               </Text>
             </View>
             <Feather name="calendar" size={18} color={colors.accent} />
-          </PressableScale>
+          </Pressable>
 
-          <PressableScale
-            onPress={() => setCatalogModalVisible(true)}
-            style={[styles.actionRow, { borderBottomColor: colors.hairline }]}
+          <Pressable
+            onPress={() => {
+              haptic('light');
+              setCatalogModalVisible(true);
+            }}
+            unstable_pressDelay={50}
+            style={({ pressed }) => [
+              styles.actionRow,
+              { borderBottomColor: colors.hairline },
+              pressed && { opacity: 0.65 },
+            ]}
           >
-            <View>
+            <View style={{ flex: 1, paddingRight: space.md }}>
               <Text style={[styles.actionTitle, { color: colors.ink }]}>{t('culturalCatalog')}</Text>
               <Text style={[type.meta, { color: colors.inkFaint, fontSize: 12 }]}>
                 {t('culturalCatalogDesc')}
               </Text>
             </View>
             <Feather name="gift" size={18} color={colors.accent} />
-          </PressableScale>
+          </Pressable>
         </View>
 
         {/* 3. Yıllık Doğum Günü Dağılım Matrisi */}
@@ -837,6 +894,7 @@ export const SettingsScreen: React.FC = () => {
 
           {/* Widget Ekle Butonu */}
           <PressableScale
+            inScrollView
             onPress={handleAddWidget}
             hapticProfile="medium"
             scaleTo={0.97}
@@ -866,7 +924,7 @@ export const SettingsScreen: React.FC = () => {
 
         {/* Sürüm & 5-Dokunuş Geliştirici Kısayolu */}
         <View style={styles.versionFooter}>
-          <PressableScale onPress={handleDevTrigger} hitSlop={12} hapticProfile="none">
+          <PressableScale inScrollView onPress={handleDevTrigger} hitSlop={12} hapticProfile="none">
             <Text style={[styles.versionText, { color: colors.inkFaint }]}>
               OSIF v2.0.0{isDevMode ? '  ·  Dev Mode' : ''}
             </Text>
@@ -877,72 +935,78 @@ export const SettingsScreen: React.FC = () => {
       </ScrollView>
 
       {/* JSON İçe Aktarma Modalı */}
-      <Modal visible={importModalVisible} animationType="slide" onRequestClose={() => setImportModalVisible(false)}>
-        <SafeAreaView style={[styles.screen, { backgroundColor: colors.canvas }]}>
-          <View style={[styles.content, { flex: 1 }]}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-              <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
-                {language === 'en' ? 'Restore' : 'Geri Yükle'}
+      {importModalVisible && (
+        <Modal visible={importModalVisible} animationType="slide" onRequestClose={() => setImportModalVisible(false)}>
+          <SafeAreaView style={[styles.screen, { backgroundColor: colors.canvas }]}>
+            <View style={[styles.content, { flex: 1 }]}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
+                  {language === 'en' ? 'Restore' : 'Geri Yükle'}
+                </Text>
+                <PressableScale onPress={() => setImportModalVisible(false)} hitSlop={12}>
+                  <Feather name="x" size={22} color={colors.ink} />
+                </PressableScale>
+              </View>
+
+              <Text style={[type.display, { marginVertical: space.md, color: colors.ink }]}>
+                {language === 'en' ? 'JSON Backup' : 'JSON Yedeği'}
               </Text>
-              <PressableScale onPress={() => setImportModalVisible(false)} hitSlop={12}>
-                <Feather name="x" size={22} color={colors.ink} />
+              <Text style={[type.meta, { color: colors.inkMuted }]}>
+                {language === 'en'
+                  ? 'Paste previously exported JSON text here to restore contacts.'
+                  : 'Daha önce dışa aktardığınız JSON metnini buraya yapıştırarak kişileri geri yükleyebilirsiniz.'}
+              </Text>
+
+              <TextInput
+                value={importJsonText}
+                onChangeText={setImportJsonText}
+                placeholder='{"version": "1.1.0", "contacts": [...] }'
+                placeholderTextColor={colors.inkFaint}
+                multiline
+                autoCapitalize="none"
+                style={[
+                  styles.jsonTextInput,
+                  {
+                    color: colors.ink,
+                    backgroundColor: colors.bone,
+                    borderColor: colors.hairline,
+                  },
+                ]}
+              />
+
+              {importStatus && (
+                <Text style={[type.body, { color: colors.accent, marginVertical: space.sm }]}>{importStatus}</Text>
+              )}
+
+              <PressableScale
+                onPress={handleImport}
+                style={[styles.importBtn, { backgroundColor: colors.ink }]}
+              >
+                <Text style={[styles.importBtnText, { color: colors.canvas }]}>
+                  {language === 'en' ? 'Import & Merge' : 'İçe Aktar ve Birleştir'}
+                </Text>
               </PressableScale>
             </View>
+          </SafeAreaView>
+        </Modal>
+      )}
 
-            <Text style={[type.display, { marginVertical: space.md, color: colors.ink }]}>
-              {language === 'en' ? 'JSON Backup' : 'JSON Yedeği'}
-            </Text>
-            <Text style={[type.meta, { color: colors.inkMuted }]}>
-              {language === 'en'
-                ? 'Paste previously exported JSON text here to restore contacts.'
-                : 'Daha önce dışa aktardığınız JSON metnini buraya yapıştırarak kişileri geri yükleyebilirsiniz.'}
-            </Text>
+      {calendarModalVisible && (
+        <CalendarImportModal
+          visible={calendarModalVisible}
+          onClose={() => setCalendarModalVisible(false)}
+        />
+      )}
 
-            <TextInput
-              value={importJsonText}
-              onChangeText={setImportJsonText}
-              placeholder='{"version": "1.1.0", "contacts": [...] }'
-              placeholderTextColor={colors.inkFaint}
-              multiline
-              autoCapitalize="none"
-              style={[
-                styles.jsonTextInput,
-                {
-                  color: colors.ink,
-                  backgroundColor: colors.bone,
-                  borderColor: colors.hairline,
-                },
-              ]}
-            />
-
-            {importStatus && (
-              <Text style={[type.body, { color: colors.accent, marginVertical: space.sm }]}>{importStatus}</Text>
-            )}
-
-            <PressableScale
-              onPress={handleImport}
-              style={[styles.importBtn, { backgroundColor: colors.ink }]}
-            >
-              <Text style={[styles.importBtnText, { color: colors.canvas }]}>
-                {language === 'en' ? 'Import & Merge' : 'İçe Aktar ve Birleştir'}
-              </Text>
-            </PressableScale>
-          </View>
-        </SafeAreaView>
-      </Modal>
-
-      <CalendarImportModal
-        visible={calendarModalVisible}
-        onClose={() => setCalendarModalVisible(false)}
-      />
-
-      <CulturalCatalogModal
-        visible={catalogModalVisible}
-        onClose={() => setCatalogModalVisible(false)}
-      />
+      {catalogModalVisible && (
+        <CulturalCatalogModal
+          visible={catalogModalVisible}
+          onClose={() => setCatalogModalVisible(false)}
+        />
+      )}
     </SafeAreaView>
   );
-};
+});
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
@@ -970,6 +1034,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: space.sm,
     paddingVertical: 16,
     borderBottomWidth: hairlineWidth,
   },
@@ -1020,11 +1085,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: space.sm,
+    paddingHorizontal: space.md,
     paddingVertical: 14,
     borderRadius: 6,
     marginTop: space.md,
   },
-  addWidgetBtnText: { fontFamily: fonts.sans, fontSize: 13, fontWeight: '600', letterSpacing: 0.4 },
+  addWidgetBtnText: {
+    fontFamily: fonts.sans,
+    fontSize: 13,
+    fontWeight: '600',
+    letterSpacing: 0.4,
+    flexShrink: 1,
+    textAlign: 'center',
+  },
   widgetInfoBox: {
     flexDirection: 'row',
     gap: space.sm,
@@ -1085,6 +1158,7 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: 4,
     borderWidth: hairlineWidth,
+    flexShrink: 0,
   },
   enginePillText: {
     fontFamily: fonts.sans,

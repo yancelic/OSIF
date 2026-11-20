@@ -1,9 +1,9 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { PressableScale } from './PressableScale';
-import { fonts, getThemeColors, springs } from './theme';
-import { useApp } from '../context/AppContext';
+import { fonts, springs } from './theme';
+import { usePreferences } from '../context/AppContext';
 
 interface Props {
   label: string;
@@ -13,19 +13,32 @@ interface Props {
 }
 
 /** Kutusuz filtre: sadece tipografi + yay ile açılan ince alt çizgi. */
-export const FilterTab: React.FC<Props> = ({ label, count, active, onPress }) => {
-  const { themeMode } = useApp();
-  const colors = getThemeColors(themeMode);
+export const FilterTab: React.FC<Props> = React.memo(({ label, count, active, onPress }) => {
+  const { colors } = usePreferences();
   const line = useSharedValue(active ? 1 : 0);
+  const mountedRef = useRef(false);
 
   useEffect(() => {
+    if (!mountedRef.current) {
+      mountedRef.current = true;
+      line.value = active ? 1 : 0;
+      return;
+    }
     line.value = withSpring(active ? 1 : 0, springs.press);
   }, [active, line]);
 
   const lineStyle = useAnimatedStyle(() => ({ transform: [{ scaleX: line.value }], opacity: line.value }));
 
   return (
-    <PressableScale onPress={onPress} hapticProfile="light" scaleTo={0.94} style={styles.tab} accessibilityRole="tab" accessibilityState={{ selected: active }}>
+    <PressableScale
+      onPress={onPress}
+      inScrollView
+      hapticProfile="light"
+      scaleTo={0.94}
+      style={styles.tab}
+      accessibilityRole="tab"
+      accessibilityState={{ selected: active }}
+    >
       <Text style={[styles.text, { color: colors.inkFaint }, active && { color: colors.ink }]}>
         {label}
         <Text style={[styles.count, { color: colors.inkFaint }]}>{`  ${count}`}</Text>
@@ -35,7 +48,7 @@ export const FilterTab: React.FC<Props> = ({ label, count, active, onPress }) =>
       </View>
     </PressableScale>
   );
-};
+});
 
 const styles = StyleSheet.create({
   tab: { marginRight: 24, paddingVertical: 8 },

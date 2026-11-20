@@ -1,18 +1,25 @@
-import React, { useState } from 'react';
-import { Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
-import { useApp } from '../context/AppContext';
+import {
+  useContacts,
+  useNotifications,
+  usePreferences,
+} from '../context/AppContext';
 import { PressableScale } from '../ui/PressableScale';
-import { formatDateInput } from '../ui/labels';
-import { fonts, getThemeColors, hairlineWidth, space, type } from '../ui/theme';
+import { haptic } from '../ui/haptics';
+import { formatDateInput, formatShortDateTime } from '../ui/labels';
+import { fonts, hairlineWidth, space, type } from '../ui/theme';
 import {
   openBatteryOptimizationSettingsAsync,
   openExactAlarmSettingsAsync,
   openXiaomiAutostartSettingsAsync,
 } from '../services/safeNotifications';
 
-export const DebugScreen: React.FC = () => {
+const INITIAL_QUEUE_CAP = 15;
+
+export const DebugScreen: React.FC = React.memo(() => {
   const {
     currentSystemDate,
     isMockActive,
@@ -22,6 +29,9 @@ export const DebugScreen: React.FC = () => {
     contacts,
     resetDatabase,
     seedDatabase,
+    dbError,
+  } = useContacts();
+  const {
     triggerTestNotifications,
     pendingNotifications,
     refreshPendingNotifications,
@@ -32,21 +42,27 @@ export const DebugScreen: React.FC = () => {
     cancelNotification,
     clearAllNotifications,
     lastTriggeredAlert,
-    dbError,
-    themeMode,
-    language,
-  } = useApp();
+  } = useNotifications();
+  const { colors, language } = usePreferences();
 
-  const colors = getThemeColors(themeMode);
   const [dateInput, setDateInput] = useState(currentSystemDate);
   const [showPayloads, setShowPayloads] = useState(false);
+  const [showAllNotifications, setShowAllNotifications] = useState(false);
+
+  const visibleNotifications = useMemo(
+    () =>
+      showAllNotifications
+        ? pendingNotifications
+        : pendingNotifications.slice(0, INITIAL_QUEUE_CAP),
+    [pendingNotifications, showAllNotifications]
+  );
 
   const applyDate = () => {
     if (dateInput.trim()) setMockDate(dateInput.trim());
   };
 
   return (
-    <SafeAreaView style={[styles.screen, { backgroundColor: colors.canvas }]}>
+    <SafeAreaView style={[styles.screen, { backgroundColor: colors.canvas }]} edges={['top', 'left', 'right']}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
           {language === 'en' ? 'Developer' : 'Geliştirici'}
@@ -236,65 +252,85 @@ export const DebugScreen: React.FC = () => {
               {language === 'en' ? 'No scheduled notifications.' : 'Planlanmış bildirim yok.'}
             </Text>
           ) : (
-            pendingNotifications.map((item) => {
-              const isPending = item.status === 'pending';
-              const dateObj = new Date(item.scheduledTime);
-              const timeDisplay = isNaN(dateObj.getTime())
-                ? item.scheduledTime
-                : dateObj.toLocaleString(language === 'en' ? 'en-US' : 'tr-TR', {
-                    day: '2-digit',
-                    month: 'short',
-                    hour: '2-digit',
-                    minute: '2-digit',
-                    second: '2-digit',
-                  });
+            <>
+              {visibleNotifications.map((item) => {
+                const isPending = item.status === 'pending';
+                const timeDisplay = formatShortDateTime(item.scheduledTime, language, true);
 
-              return (
-                <View key={item.id} style={[styles.notif, { borderBottomColor: colors.hairline }]}>
-                  <Text style={[styles.notifTitle, { color: colors.ink }]}>{item.title}</Text>
-                  <View style={styles.notifBadgeRow}>
-                    <View
-                      style={[
-                        styles.badge,
-                        { backgroundColor: isPending ? colors.bone : '#E0E7FF' },
-                      ]}
-                    >
-                      <Text style={[type.meta, { fontSize: 11, color: colors.ink }]}>
-                        {isPending
-                          ? (language === 'en' ? 'Pending' : 'Bekliyor')
-                          : (language === 'en' ? 'Triggered' : 'Tetiklendi')}
-                      </Text>
+                return (
+                  <View key={item.id} style={[styles.notif, { borderBottomColor: colors.hairline }]}>
+                    <Text style={[styles.notifTitle, { color: colors.ink }]}>{item.title}</Text>
+                    <View style={styles.notifBadgeRow}>
+                      <View
+                        style={[
+                          styles.badge,
+                          { backgroundColor: isPending ? colors.bone : '#E0E7FF' },
+                        ]}
+                      >
+                        <Text style={[type.meta, { fontSize: 11, color: colors.ink }]}>
+                          {isPending
+                            ? (language === 'en' ? 'Pending' : 'Bekliyor')
+                            : (language === 'en' ? 'Triggered' : 'Tetiklendi')}
+                        </Text>
+                      </View>
+                      <Text style={[type.meta, { fontSize: 11, color: colors.inkMuted }]}>{timeDisplay}</Text>
                     </View>
-                    <Text style={[type.meta, { fontSize: 11, color: colors.inkMuted }]}>{timeDisplay}</Text>
-                  </View>
-                  <Text style={[type.body, { fontSize: 13, color: colors.inkMuted, marginTop: 4 }]}>{item.body}</Text>
-                  {showPayloads && item.payload ? (
-                    <Text style={[styles.payloadText, { color: colors.inkFaint }]}>
-                      {JSON.stringify(item.payload, null, 2)}
-                    </Text>
-                  ) : null}
-                  {isPending && (
-                    <PressableScale
-                      onPress={() => cancelNotification(item.id)}
-                      style={styles.cancelBtn}
-                      hitSlop={8}
-                    >
-                      <Feather name="trash-2" size={12} color={colors.accent} />
-                      <Text style={[styles.cancelBtnText, { color: colors.accent }]}>
-                        {language === 'en' ? 'Cancel' : 'İptal Et'}
+                    <Text style={[type.body, { fontSize: 13, color: colors.inkMuted, marginTop: 4 }]}>{item.body}</Text>
+                    {showPayloads && item.payload ? (
+                      <Text style={[styles.payloadText, { color: colors.inkFaint }]}>
+                        {JSON.stringify(item.payload, null, 2)}
                       </Text>
-                    </PressableScale>
-                  )}
-                </View>
-              );
-            })
+                    ) : null}
+                    {isPending && (
+                      <Pressable
+                        onPress={() => {
+                          haptic('light');
+                          cancelNotification(item.id);
+                        }}
+                        unstable_pressDelay={50}
+                        hitSlop={8}
+                        style={({ pressed }) => [styles.cancelBtn, pressed && { opacity: 0.65 }]}
+                      >
+                        <Feather name="trash-2" size={12} color={colors.accent} />
+                        <Text style={[styles.cancelBtnText, { color: colors.accent }]}>
+                          {language === 'en' ? 'Cancel' : 'İptal Et'}
+                        </Text>
+                      </Pressable>
+                    )}
+                  </View>
+                );
+              })}
+
+              {pendingNotifications.length > INITIAL_QUEUE_CAP && (
+                <Pressable
+                  onPress={() => {
+                    haptic('light');
+                    setShowAllNotifications((prev) => !prev);
+                  }}
+                  unstable_pressDelay={50}
+                  style={({ pressed }) => [
+                    styles.expandBtn,
+                    { borderColor: colors.hairline, backgroundColor: colors.bone },
+                    pressed && { opacity: 0.65 },
+                  ]}
+                >
+                  <Text style={[styles.expandBtnText, { color: colors.ink }]}>
+                    {showAllNotifications
+                      ? (language === 'en' ? 'Show fewer' : 'Daha az göster')
+                      : (language === 'en'
+                          ? `Show all (${pendingNotifications.length})`
+                          : `Tümünü göster (${pendingNotifications.length})`)}
+                  </Text>
+                </Pressable>
+              )}
+            </>
           )}
         </Section>
         <View style={{ height: 40 }} />
       </ScrollView>
     </SafeAreaView>
   );
-};
+});
 
 const Section: React.FC<{ title: string; children: React.ReactNode; colors: any }> = ({ title, children, colors }) => (
   <View style={[styles.section, { borderTopColor: colors.hairline }]}>
@@ -309,19 +345,27 @@ const Action: React.FC<{ label: string; onPress: () => void; danger?: boolean; c
   danger,
   colors,
 }) => (
-  <PressableScale
-    onPress={onPress}
+  <Pressable
+    onPress={() => {
+      haptic('light');
+      onPress();
+    }}
+    unstable_pressDelay={50}
     hitSlop={8}
-    hapticProfile="light"
-    style={[styles.action, { borderBottomColor: colors.hairline }]}
+    style={({ pressed }) => [
+      styles.action,
+      { borderBottomColor: colors.hairline },
+      pressed && { opacity: 0.65 },
+    ]}
   >
     <Text style={[styles.actionLabel, { color: danger ? colors.accent : colors.ink }]}>{label}</Text>
     <Feather name="chevron-right" size={16} color={colors.inkFaint} />
-  </PressableScale>
+  </Pressable>
 );
 
 const Inline: React.FC<{ label: string; onPress: () => void; colors: any }> = ({ label, onPress, colors }) => (
   <PressableScale
+    inScrollView
     onPress={onPress}
     hitSlop={8}
     hapticProfile="light"
@@ -351,8 +395,8 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     borderBottomWidth: hairlineWidth,
   },
-  actionLabel: { fontFamily: fonts.sans, fontSize: 14 },
-  chipRow: { flexDirection: 'row', gap: space.sm, marginVertical: space.sm },
+  actionLabel: { fontFamily: fonts.sans, fontSize: 14, flex: 1, paddingRight: space.sm },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginVertical: space.sm },
   inline: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 4 },
   inlineText: { fontFamily: fonts.sans, fontSize: 12, letterSpacing: 0.3 },
   notif: { paddingVertical: space.md, borderBottomWidth: hairlineWidth },
@@ -362,6 +406,15 @@ const styles = StyleSheet.create({
   payloadText: { fontFamily: fonts.mono, fontSize: 11, marginTop: space.xs },
   cancelBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 6, alignSelf: 'flex-start' },
   cancelBtnText: { fontFamily: fonts.sans, fontSize: 11, fontWeight: '600' },
+  expandBtn: {
+    marginTop: space.md,
+    paddingVertical: 12,
+    paddingHorizontal: space.md,
+    borderRadius: 6,
+    borderWidth: hairlineWidth,
+    alignItems: 'center',
+  },
+  expandBtnText: { fontFamily: fonts.sans, fontSize: 13, fontWeight: '600' },
   empty: { ...type.meta, marginTop: space.sm },
   diagBox: {
     padding: space.sm,

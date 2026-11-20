@@ -1,10 +1,10 @@
-import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import { PressableScale } from './PressableScale';
+import React, { useCallback } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { GiftStatusSwitch } from './GiftStatusSwitch';
-import { fonts, getThemeColors, hairlineWidth, space, type } from './theme';
+import { fonts, hairlineWidth, space, type } from './theme';
 import { GiftStatus } from '../types/index';
-import { useApp } from '../context/AppContext';
+import { usePreferences } from '../context/AppContext';
+import { haptic } from './haptics';
 import { Language } from '../utils/i18n';
 
 export const MONTHS_TR = [
@@ -27,17 +27,19 @@ export const formatEventDate = (iso?: string | null, lang: Language = 'tr'): str
 };
 
 interface Props {
+  id: string;
   name: string;
   eventDate: string;
   tier: string;
   daysRemaining: number;
   giftStatus: GiftStatus;
-  onOpen: () => void;
-  onCycleStatus: () => void;
+  onOpen: (id: string) => void;
+  onCycleStatus: (id: string) => void;
 }
 
 /** Kartsız satır: büyük serif sayaç, isim, hairline alt ayraç, sağda mekanik anahtar. */
-export const ContactRow: React.FC<Props> = ({
+export const ContactRow: React.FC<Props> = React.memo(({
+  id,
   name,
   eventDate,
   tier,
@@ -46,15 +48,28 @@ export const ContactRow: React.FC<Props> = ({
   onOpen,
   onCycleStatus,
 }) => {
-  const { themeMode, language, t } = useApp();
-  const colors = getThemeColors(themeMode);
+  const { colors, language, t } = usePreferences();
 
   const imminent = daysRemaining <= 7;
   const today = daysRemaining === 0;
 
+  const handleOpen = useCallback(() => {
+    haptic('light');
+    onOpen(id);
+  }, [id, onOpen]);
+
+  const handleCycle = useCallback(() => {
+    onCycleStatus(id);
+  }, [id, onCycleStatus]);
+
   return (
     <View style={[styles.row, { borderBottomColor: colors.hairline }]}>
-      <PressableScale onPress={onOpen} scaleTo={0.985} hapticProfile="light" style={styles.main} accessibilityRole="button">
+      <Pressable
+        onPress={handleOpen}
+        unstable_pressDelay={50}
+        style={({ pressed }) => [styles.main, pressed && { opacity: 0.65 }]}
+        accessibilityRole="button"
+      >
         <View style={styles.counter}>
           {today ? (
             <Text style={[styles.today, { color: colors.accent }]}>{t('today')}</Text>
@@ -67,17 +82,17 @@ export const ContactRow: React.FC<Props> = ({
         </View>
         <View style={styles.body}>
           <Text style={[type.title, { color: colors.ink }]} numberOfLines={1}>{name}</Text>
-          <Text style={[type.meta, { marginTop: 2, color: colors.inkMuted }]}>
+          <Text style={[type.meta, { marginTop: 2, color: colors.inkMuted }]} numberOfLines={1}>
             {formatEventDate(eventDate, language)}
             <Text style={{ color: colors.inkFaint }}>{'   ·   '}</Text>
             {tier}
           </Text>
         </View>
-      </PressableScale>
-      <GiftStatusSwitch status={giftStatus} onCycle={onCycleStatus} />
+      </Pressable>
+      <GiftStatusSwitch status={giftStatus} onCycle={handleCycle} />
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   row: {

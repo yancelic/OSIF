@@ -812,3 +812,32 @@ export const formatContactReminderSummary = (
   return `${defaultPrefix} (${getTierLabel(tier as PriorityTier, language)}): ${daysList.join(' · ')}`;
 };
 
+const SHORT_MONTHS_TR = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
+const SHORT_MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/**
+ * Formats a Date or ISO timestamp into a compact localized string (e.g. "24 Kas 09:00")
+ * without invoking Hermes Intl / toLocaleString in list renders.
+ */
+export const formatShortDateTime = (
+  input: string | Date,
+  language: Language = 'tr',
+  includeSeconds: boolean = false
+): string => {
+  const dateObj = input instanceof Date ? input : new Date(input);
+  if (isNaN(dateObj.getTime())) {
+    return typeof input === 'string' ? input : '';
+  }
+  const months = language === 'en' ? SHORT_MONTHS_EN : SHORT_MONTHS_TR;
+  const day = String(dateObj.getDate()).padStart(2, '0');
+  const month = months[dateObj.getMonth()] || '';
+  const hh = String(dateObj.getHours()).padStart(2, '0');
+  const mm = String(dateObj.getMinutes()).padStart(2, '0');
+  if (includeSeconds) {
+    const ss = String(dateObj.getSeconds()).padStart(2, '0');
+    return `${day} ${month} ${hh}:${mm}:${ss}`;
+  }
+  return `${day} ${month} ${hh}:${mm}`;
+};
+
+

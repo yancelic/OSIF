@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
-import { useApp } from '../context/AppContext';
+import { useContacts, usePreferences } from '../context/AppContext';
 import { PriorityTier } from '../types';
 import {
   CULTURAL_EVENT_TEMPLATES,
@@ -20,7 +20,7 @@ import {
 } from '../utils/culturalDates';
 import { PressableScale } from './PressableScale';
 import { haptic } from './haptics';
-import { fonts, getThemeColors, hairlineWidth, space, type } from './theme';
+import { fonts, hairlineWidth, space, type } from './theme';
 import { getTierOptions } from './labels';
 import { MONTHS_EN, MONTHS_TR } from './ContactRow';
 
@@ -64,8 +64,8 @@ interface Props {
 }
 
 export const CulturalCatalogModal: React.FC<Props> = ({ visible, onClose, onAdded }) => {
-  const { addContact, themeMode, language } = useApp();
-  const colors = getThemeColors(themeMode);
+  const { addContact } = useContacts();
+  const { colors, language } = usePreferences();
 
   const [selectedTemplate, setSelectedTemplate] = useState<CulturalEventTemplate | null>(null);
   const [recipientName, setRecipientName] = useState('');

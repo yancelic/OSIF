@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
-import { useApp } from '../context/AppContext';
+import { useContacts, usePreferences } from '../context/AppContext';
 import { EventType, PriorityTier } from '../types/index';
 import { PressableScale } from './PressableScale';
 import { haptic } from './haptics';
@@ -27,7 +27,7 @@ import {
   parseDateInput,
   toggleReminderDay,
 } from './labels';
-import { fonts, getThemeColors, hairlineWidth, space, type } from './theme';
+import { fonts, hairlineWidth, space, type } from './theme';
 import { CulturalCatalogModal } from './CulturalCatalogModal';
 
 interface Props {
@@ -37,8 +37,8 @@ interface Props {
 }
 
 export const AddContactModal: React.FC<Props> = ({ visible, onClose, onCreated }) => {
-  const { addContact, currentSystemDate, themeMode, language, t } = useApp();
-  const colors = getThemeColors(themeMode);
+  const { addContact, currentSystemDate } = useContacts();
+  const { colors, language, t } = usePreferences();
 
   const [formName, setFormName] = useState('');
   const [formDate, setFormDate] = useState('');
@@ -396,15 +396,17 @@ export const AddContactModal: React.FC<Props> = ({ visible, onClose, onCreated }
           </ScrollView>
         </KeyboardAvoidingView>
 
-        <CulturalCatalogModal
-          visible={isCatalogOpen}
-          onClose={() => setIsCatalogOpen(false)}
-          onAdded={() => {
-            setIsCatalogOpen(false);
-            onClose();
-            if (onCreated) onCreated();
-          }}
-        />
+        {isCatalogOpen && (
+          <CulturalCatalogModal
+            visible={isCatalogOpen}
+            onClose={() => setIsCatalogOpen(false)}
+            onAdded={() => {
+              setIsCatalogOpen(false);
+              onClose();
+              if (onCreated) onCreated();
+            }}
+          />
+        )}
       </SafeAreaView>
     </Modal>
   );

@@ -1,9 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  FlatList,
   Modal,
   Platform,
+  Pressable,
   ScrollView,
   Share,
   StyleSheet,
@@ -12,7 +14,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
-import { useApp } from '../context/AppContext';
+import { useContacts, usePreferences } from '../context/AppContext';
 import { PriorityTier } from '../types';
 import {
   ImportedBirthdayCandidate,
@@ -23,9 +25,110 @@ import {
 } from '../services/calendarImportService';
 import { PressableScale } from './PressableScale';
 import { haptic } from './haptics';
-import { fonts, getThemeColors, hairlineWidth, space, type } from './theme';
+import { ThemeColors, fonts, hairlineWidth, space, type } from './theme';
 import { MONTHS_EN, MONTHS_TR } from './ContactRow';
 import { getTierOptions } from './labels';
+import { Language } from '../utils/i18n';
+
+interface CandidateCardProps {
+  item: ImportedBirthdayCandidate;
+  colors: ThemeColors;
+  language: Language;
+  monthNames: string[];
+  tierOptions: { value: PriorityTier; label: string }[];
+  onToggle: (id: string) => void;
+  onSetTier: (id: string, tier: PriorityTier) => void;
+}
+
+const CandidateCard = React.memo<CandidateCardProps>(
+  ({ item, colors, language, monthNames, tierOptions, onToggle, onSetTier }) => {
+    const monthName = monthNames[item.birthMonth - 1] || `${item.birthMonth}. ay`;
+    const dateDisplay = `${item.birthDay} ${monthName}${item.birthYear ? ` ${item.birthYear}` : ''}`;
+    const sourceDisplay =
+      item.source === 'both'
+        ? (language === 'en' ? 'Calendar & Contacts' : 'Takvim & Rehber')
+        : item.source === 'contacts'
+        ? (language === 'en' ? 'Contacts' : 'Rehber')
+        : (language === 'en' ? 'Calendar' : 'Takvim');
+
+    return (
+      <View
+        style={[
+          styles.candidateCard,
+          {
+            backgroundColor: item.selected ? colors.bone : 'transparent',
+            borderColor: item.selected ? colors.accent : colors.hairline,
+          },
+        ]}
+      >
+        <Pressable
+          onPress={() => onToggle(item.id)}
+          unstable_pressDelay={50}
+          style={({ pressed }) => [styles.cardHeaderRow, pressed && { opacity: 0.65 }]}
+        >
+          <Feather
+            name={item.selected ? 'check-square' : 'square'}
+            size={20}
+            color={item.selected ? colors.accent : colors.inkFaint}
+          />
+          <View style={{ flex: 1, marginLeft: space.sm }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <Text style={[styles.candidateName, { color: colors.ink }]}>{item.name}</Text>
+              {item.isAlreadyInDb && (
+                <View style={[styles.alreadyBadge, { borderColor: colors.inkMuted }]}>
+                  <Text style={[styles.alreadyBadgeText, { color: colors.inkMuted }]}>
+                    {language === 'en' ? 'In App' : 'Kayıtlı'}
+                  </Text>
+                </View>
+              )}
+            </View>
+            <Text style={[type.meta, { fontSize: 12, color: colors.inkMuted, marginTop: 2 }]}>
+              {dateDisplay}  ·  {sourceDisplay}
+            </Text>
+          </View>
+        </Pressable>
+
+        {/* Öncelik Kademesi Seçimi (Satır İçi) */}
+        {item.selected && (
+          <View style={[styles.tierRow, { borderTopColor: colors.hairline }]}>
+            <Text style={[styles.tierRowLabel, { color: colors.inkMuted }]}>
+              {language === 'en' ? 'Tier:' : 'Kademe:'}
+            </Text>
+            <View style={styles.tierPills}>
+              {tierOptions.map((tierOpt) => {
+                const isTierSelected = item.selectedPriorityTier === tierOpt.value;
+                return (
+                  <Pressable
+                    key={tierOpt.value}
+                    onPress={() => onSetTier(item.id, tierOpt.value)}
+                    unstable_pressDelay={50}
+                    style={({ pressed }) => [
+                      styles.tierPill,
+                      {
+                        backgroundColor: isTierSelected ? colors.ink : 'transparent',
+                        borderColor: isTierSelected ? colors.ink : colors.hairline,
+                      },
+                      pressed && { opacity: 0.65 },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.tierPillText,
+                        { color: isTierSelected ? colors.canvas : colors.inkMuted },
+                      ]}
+                    >
+                      {tierOpt.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        )}
+      </View>
+    );
+  }
+);
 
 interface Props {
   visible: boolean;
@@ -34,8 +137,8 @@ interface Props {
 }
 
 export const CalendarImportModal: React.FC<Props> = ({ visible, onClose, onImportSuccess }) => {
-  const { contacts, importCalendarContacts, themeMode, language } = useApp();
-  const colors = getThemeColors(themeMode);
+  const { contacts, importCalendarContacts } = useContacts();
+  const { colors, language } = usePreferences();
 
   const [loading, setLoading] = useState(false);
   const [permissionDenied, setPermissionDenied] = useState(false);
@@ -103,19 +206,36 @@ export const CalendarImportModal: React.FC<Props> = ({ visible, onClose, onImpor
 
   const selectedCount = candidates.filter((c) => c.selected).length;
 
-  const toggleCandidate = (id: string) => {
+  const toggleCandidate = useCallback((id: string) => {
     haptic('selection');
     setCandidates((prev) =>
       prev.map((c) => (c.id === id ? { ...c, selected: !c.selected } : c))
     );
-  };
+  }, []);
 
-  const setCandidateTier = (id: string, tier: PriorityTier) => {
+  const setCandidateTier = useCallback((id: string, tier: PriorityTier) => {
     haptic('light');
     setCandidates((prev) =>
       prev.map((c) => (c.id === id ? { ...c, selectedPriorityTier: tier } : c))
     );
-  };
+  }, []);
+
+  const keyExtractor = useCallback((item: ImportedBirthdayCandidate) => item.id, []);
+
+  const renderCandidate = useCallback(
+    ({ item }: { item: ImportedBirthdayCandidate }) => (
+      <CandidateCard
+        item={item}
+        colors={colors}
+        language={language}
+        monthNames={monthNames}
+        tierOptions={tierOptions}
+        onToggle={toggleCandidate}
+        onSetTier={setCandidateTier}
+      />
+    ),
+    [colors, language, monthNames, tierOptions, toggleCandidate, setCandidateTier]
+  );
 
   const toggleSelectAll = () => {
     haptic('selection');
@@ -277,96 +397,17 @@ export const CalendarImportModal: React.FC<Props> = ({ visible, onClose, onImpor
               </View>
 
               {/* Aday Listesi */}
-              <ScrollView
+              <FlatList
+                data={candidates}
+                keyExtractor={keyExtractor}
+                renderItem={renderCandidate}
                 contentContainerStyle={styles.listContent}
                 showsVerticalScrollIndicator={false}
-              >
-                {candidates.map((item) => {
-                  const monthName = monthNames[item.birthMonth - 1] || `${item.birthMonth}. ay`;
-                  const dateDisplay = `${item.birthDay} ${monthName}${item.birthYear ? ` ${item.birthYear}` : ''}`;
-                  const sourceDisplay =
-                    item.source === 'both'
-                      ? (language === 'en' ? 'Calendar & Contacts' : 'Takvim & Rehber')
-                      : item.source === 'contacts'
-                      ? (language === 'en' ? 'Contacts' : 'Rehber')
-                      : (language === 'en' ? 'Calendar' : 'Takvim');
-
-                  return (
-                    <View
-                      key={item.id}
-                      style={[
-                        styles.candidateCard,
-                        {
-                          backgroundColor: item.selected ? colors.bone : 'transparent',
-                          borderColor: item.selected ? colors.accent : colors.hairline,
-                        },
-                      ]}
-                    >
-                      <PressableScale
-                        onPress={() => toggleCandidate(item.id)}
-                        style={styles.cardHeaderRow}
-                      >
-                        <Feather
-                          name={item.selected ? 'check-square' : 'square'}
-                          size={20}
-                          color={item.selected ? colors.accent : colors.inkFaint}
-                        />
-                        <View style={{ flex: 1, marginLeft: space.sm }}>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                            <Text style={[styles.candidateName, { color: colors.ink }]}>{item.name}</Text>
-                            {item.isAlreadyInDb && (
-                              <View style={[styles.alreadyBadge, { borderColor: colors.inkMuted }]}>
-                                <Text style={[styles.alreadyBadgeText, { color: colors.inkMuted }]}>
-                                  {language === 'en' ? 'In App' : 'Kayıtlı'}
-                                </Text>
-                              </View>
-                            )}
-                          </View>
-                          <Text style={[type.meta, { fontSize: 12, color: colors.inkMuted, marginTop: 2 }]}>
-                            {dateDisplay}  ·  {sourceDisplay}
-                          </Text>
-                        </View>
-                      </PressableScale>
-
-                      {/* Öncelik Kademesi Seçimi (Satır İçi) */}
-                      {item.selected && (
-                        <View style={[styles.tierRow, { borderTopColor: colors.hairline }]}>
-                          <Text style={[styles.tierRowLabel, { color: colors.inkMuted }]}>
-                            {language === 'en' ? 'Tier:' : 'Kademe:'}
-                          </Text>
-                          <View style={styles.tierPills}>
-                            {tierOptions.map((tierOpt: { value: PriorityTier; label: string }) => {
-                              const isTierSelected = item.selectedPriorityTier === tierOpt.value;
-                              return (
-                                <PressableScale
-                                  key={tierOpt.value}
-                                  onPress={() => setCandidateTier(item.id, tierOpt.value)}
-                                  style={[
-                                    styles.tierPill,
-                                    {
-                                      backgroundColor: isTierSelected ? colors.ink : 'transparent',
-                                      borderColor: isTierSelected ? colors.ink : colors.hairline,
-                                    },
-                                  ]}
-                                >
-                                  <Text
-                                    style={[
-                                      styles.tierPillText,
-                                      { color: isTierSelected ? colors.canvas : colors.inkMuted },
-                                    ]}
-                                  >
-                                    {tierOpt.label}
-                                  </Text>
-                                </PressableScale>
-                              );
-                            })}
-                          </View>
-                        </View>
-                      )}
-                    </View>
-                  );
-                })}
-              </ScrollView>
+                initialNumToRender={12}
+                maxToRenderPerBatch={10}
+                windowSize={5}
+                removeClippedSubviews={Platform.OS === 'android'}
+              />
 
               {/* Alt İşlem Çubuğu */}
               <View style={[styles.footer, { borderTopColor: colors.hairline, backgroundColor: colors.canvas }]}>

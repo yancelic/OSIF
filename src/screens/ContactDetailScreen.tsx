@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
+  FlatList,
   Keyboard,
   KeyboardAvoidingView,
   Linking,
@@ -13,116 +14,138 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, { FadeInDown, FadeOutLeft, LinearTransition } from 'react-native-reanimated';
+import Animated, {
+  Easing,
+  FadeInDown,
+  FadeOutLeft,
+  LinearTransition,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { Feather } from '@expo/vector-icons';
-import { useApp } from '../context/AppContext';
-import { GiftHistoryItem, GiftTag, GiftTagType } from '../types/index';
+import {
+  useContacts,
+  useNavigationActions,
+  usePreferences,
+  useSelectedContactId,
+} from '../context/AppContext';
+import { ContactWithDetails, GiftTag, GiftTagType } from '../types/index';
 import { GiftStatusSwitch } from '../ui/GiftStatusSwitch';
 import { PressableScale } from '../ui/PressableScale';
 import { formatEventDate } from '../ui/ContactRow';
 import { haptic } from '../ui/haptics';
 import { formatContactReminderSummary, getComposerPlaceholder, getTierLabel } from '../ui/labels';
 import { getZodiacName } from '../utils/astrology';
+import { Language } from '../utils/i18n';
 import { AddContactModal } from '../ui/AddContactModal';
 import { EditContactModal } from '../ui/EditContactModal';
 import { CalendarImportModal } from '../ui/CalendarImportModal';
 import { CulturalCatalogModal } from '../ui/CulturalCatalogModal';
-import { fonts, getThemeColors, hairlineWidth, space, type } from '../ui/theme';
+import { ThemeColors, fonts, hairlineWidth, space, type } from '../ui/theme';
 
-export const ContactDetailScreen: React.FC = () => {
-  const {
-    selectedContact,
-    selectContact,
-    updateContactSizes,
-    addTag,
-    removeTag,
-    cycleGiftStatus,
-    deleteContact,
-    contacts,
-    addGiftHistoryItem,
-    deleteGiftHistoryItem,
-    themeMode,
-    language,
-    t,
-  } = useApp();
+const DirectoryRow = React.memo<{
+  item: ContactWithDetails;
+  colors: ThemeColors;
+  language: Language;
+  anniversaryLabel: string;
+  specialLabel: string;
+  onSelect: (id: string) => void;
+}>(({ item, colors, language, anniversaryLabel, specialLabel, onSelect }) => {
+  const handlePress = useCallback(() => {
+    haptic('light');
+    onSelect(item.id);
+  }, [item.id, onSelect]);
 
-  const colors = getThemeColors(themeMode);
-  const insets = useSafeAreaInsets();
+  return (
+    <Pressable
+      onPress={handlePress}
+      unstable_pressDelay={50}
+      style={({ pressed }) => [
+        styles.directoryRow,
+        { borderBottomColor: colors.hairline },
+        pressed && { opacity: 0.65 },
+      ]}
+    >
+      <View style={{ flex: 1, paddingRight: space.sm }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+          <Text style={[type.title, { color: colors.ink, flexShrink: 1 }]} numberOfLines={1}>
+            {item.name}
+          </Text>
+          {item.event_type && item.event_type !== 'birthday' && (
+            <Text style={[styles.eventBadge, { color: colors.accent, borderColor: colors.accent }]}>
+              {item.event_type === 'anniversary' ? anniversaryLabel : specialLabel}
+            </Text>
+          )}
+        </View>
+        <Text style={[type.meta, { marginTop: 3, color: colors.inkMuted }]} numberOfLines={1}>
+          {formatEventDate(item.next_birthday_date, language)}
+          <Text style={{ color: colors.inkFaint }}>{'   ·   '}</Text>
+          {getTierLabel(item.priority_tier, language)}
+          {item.zodiac_sign && (
+            <>
+              <Text style={{ color: colors.inkFaint }}>{'   ·   '}</Text>
+              {item.zodiac_sign.symbol} {getZodiacName(item.zodiac_sign.name, language)}
+            </>
+          )}
+        </Text>
+      </View>
+      <Feather name="chevron-right" size={18} color={colors.inkFaint} />
+    </Pressable>
+  );
+});
 
-  const [editingSizes, setEditingSizes] = useState(false);
-  const [clothingInput, setClothingInput] = useState('');
-  const [shoesInput, setShoesInput] = useState('');
-  const [draft, setDraft] = useState('');
-  const [draftUrl, setDraftUrl] = useState('');
-  const [showUrlInput, setShowUrlInput] = useState(false);
-  const [draftType, setDraftType] = useState<GiftTagType>('wishlist_item');
-  const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
+const ContactsDirectory: React.FC<{ hidden: boolean }> = React.memo(({ hidden }) => {
+  const { contacts } = useContacts();
+  const { selectContact } = useNavigationActions();
+  const { colors, language, t } = usePreferences();
+
   const [searchQuery, setSearchQuery] = useState('');
-
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isCalendarImportOpen, setIsCalendarImportOpen] = useState(false);
   const [isCulturalCatalogOpen, setIsCulturalCatalogOpen] = useState(false);
 
-  // Geçmiş hediye ekleme paneli
-  const [showAddHistory, setShowAddHistory] = useState(false);
-  const [histYear, setHistYear] = useState(String(new Date().getFullYear() - 1));
-  const [histTitle, setHistTitle] = useState('');
-  const [histPrice, setHistPrice] = useState('');
-
-  const composerTypes: { key: GiftTagType; label: string }[] = useMemo(
-    () => [
-      { key: 'wishlist_item', label: t('giftIdeaTab') },
-      { key: 'like', label: t('likeTab') },
-      { key: 'dislike', label: t('dislikeTab') },
-    ],
-    [t]
-  );
-
-  useEffect(() => {
-    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-    const showSub = Keyboard.addListener(showEvent, () => setIsKeyboardVisible(true));
-    const hideSub = Keyboard.addListener(hideEvent, () => setIsKeyboardVisible(false));
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
-  }, []);
-
-  useEffect(() => {
-    if (selectedContact) {
-      setClothingInput(selectedContact.clothing_size ?? '');
-      setShoesInput(selectedContact.shoe_size ?? '');
-    }
-  }, [selectedContact?.id, selectedContact?.clothing_size, selectedContact?.shoe_size]);
-
-  // Arama filtresi
   const filteredContacts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return contacts;
     return contacts.filter((c) => c.name.toLowerCase().includes(q));
   }, [contacts, searchQuery]);
 
-  // Hediye durumu ve composer etiketleri (React Hooks kuralı gereği koşulsuz olarak üstte olmalıdır)
-  const isGiftActive = (selectedContact?.buy_gift ?? 1) === 1;
+  const anniversaryLabel = t('anniversaryBadge');
+  const specialLabel = t('specialBadge');
 
-  const availableComposerTypes = useMemo(() => {
-    if (!isGiftActive) {
-      return composerTypes.filter((ct) => ct.key !== 'wishlist_item');
-    }
-    return composerTypes;
-  }, [isGiftActive, composerTypes]);
+  const keyExtractor = useCallback((item: ContactWithDetails) => item.id, []);
 
-  useEffect(() => {
-    if (!isGiftActive && draftType === 'wishlist_item') {
-      setDraftType('like');
-    }
-  }, [isGiftActive, draftType]);
+  const renderItem = useCallback(
+    ({ item }: { item: ContactWithDetails }) => (
+      <DirectoryRow
+        item={item}
+        colors={colors}
+        language={language}
+        anniversaryLabel={anniversaryLabel}
+        specialLabel={specialLabel}
+        onSelect={selectContact}
+      />
+    ),
+    [colors, language, anniversaryLabel, specialLabel, selectContact]
+  );
 
-  // Kişi seçili değilse: Bütün kişilerin listelendiği Rehber ekranı
-  if (!selectedContact) {
-    return (
+  const emptyElement = useMemo(
+    () => (
+      <Text style={[styles.empty, { marginTop: space.xl, color: colors.inkFaint }]}>
+        {searchQuery ? t('noMatchingContact') : t('noContactsYet')}
+      </Text>
+    ),
+    [colors.inkFaint, searchQuery, t]
+  );
+
+  return (
+    <View
+      pointerEvents={hidden ? 'none' : 'auto'}
+      accessibilityElementsHidden={hidden}
+      importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'}
+      style={[styles.screen, hidden && styles.hiddenLayer]}
+    >
       <SafeAreaView style={[styles.screen, { backgroundColor: colors.canvas }]} edges={['top', 'left', 'right']}>
         <View style={[styles.content, { flex: 1, paddingBottom: 0 }]}>
           <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
@@ -180,51 +203,19 @@ export const ContactDetailScreen: React.FC = () => {
             </PressableScale>
           </View>
 
-          <ScrollView
+          <FlatList
+            data={filteredContacts}
+            keyExtractor={keyExtractor}
+            renderItem={renderItem}
+            ListEmptyComponent={emptyElement}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{ paddingBottom: 110, paddingTop: space.sm }}
             keyboardShouldPersistTaps="handled"
-            directionalLockEnabled={true}
-          >
-            {filteredContacts.length === 0 ? (
-              <Text style={[styles.empty, { marginTop: space.xl, color: colors.inkFaint }]}>
-                {searchQuery ? t('noMatchingContact') : t('noContactsYet')}
-              </Text>
-            ) : (
-              filteredContacts.map((item) => (
-                <PressableScale
-                  key={item.id}
-                  onPress={() => selectContact(item.id)}
-                  hapticProfile="light"
-                  scaleTo={0.985}
-                  style={[styles.directoryRow, { borderBottomColor: colors.hairline }]}
-                >
-                  <View style={{ flex: 1 }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-                      <Text style={[type.title, { color: colors.ink }]} numberOfLines={1}>{item.name}</Text>
-                      {item.event_type && item.event_type !== 'birthday' && (
-                        <Text style={[styles.eventBadge, { color: colors.accent, borderColor: colors.accent }]}>
-                          {item.event_type === 'anniversary' ? t('anniversaryBadge') : t('specialBadge')}
-                        </Text>
-                      )}
-                    </View>
-                    <Text style={[type.meta, { marginTop: 3, color: colors.inkMuted }]}>
-                      {formatEventDate(item.next_birthday_date, language)}
-                      <Text style={{ color: colors.inkFaint }}>{'   ·   '}</Text>
-                      {getTierLabel(item.priority_tier, language)}
-                      {item.zodiac_sign && (
-                        <>
-                          <Text style={{ color: colors.inkFaint }}>{'   ·   '}</Text>
-                          {item.zodiac_sign.symbol} {getZodiacName(item.zodiac_sign.name, language)}
-                        </>
-                      )}
-                    </Text>
-                  </View>
-                  <Feather name="chevron-right" size={18} color={colors.inkFaint} />
-                </PressableScale>
-              ))
-            )}
-          </ScrollView>
+            initialNumToRender={12}
+            maxToRenderPerBatch={10}
+            windowSize={5}
+            removeClippedSubviews={Platform.OS === 'android'}
+          />
 
           {/* FAB: Yeni kişi ekle */}
           <View style={styles.fabWrap} pointerEvents="box-none">
@@ -241,23 +232,113 @@ export const ContactDetailScreen: React.FC = () => {
           </View>
         </View>
 
-        <AddContactModal
-          visible={isAddModalOpen}
-          onClose={() => setIsAddModalOpen(false)}
-        />
-        <CalendarImportModal
-          visible={isCalendarImportOpen}
-          onClose={() => setIsCalendarImportOpen(false)}
-        />
-        <CulturalCatalogModal
-          visible={isCulturalCatalogOpen}
-          onClose={() => setIsCulturalCatalogOpen(false)}
-        />
+        {isAddModalOpen && (
+          <AddContactModal
+            visible={isAddModalOpen}
+            onClose={() => setIsAddModalOpen(false)}
+          />
+        )}
+        {isCalendarImportOpen && (
+          <CalendarImportModal
+            visible={isCalendarImportOpen}
+            onClose={() => setIsCalendarImportOpen(false)}
+          />
+        )}
+        {isCulturalCatalogOpen && (
+          <CulturalCatalogModal
+            visible={isCulturalCatalogOpen}
+            onClose={() => setIsCulturalCatalogOpen(false)}
+          />
+        )}
       </SafeAreaView>
-    );
-  }
+    </View>
+  );
+});
 
-  const c = selectedContact;
+const ContactDetailView: React.FC<{ contact: ContactWithDetails }> = React.memo(({ contact: c }) => {
+  const {
+    updateContactSizes,
+    addTag,
+    removeTag,
+    cycleGiftStatus,
+    deleteContact,
+    addGiftHistoryItem,
+    deleteGiftHistoryItem,
+  } = useContacts();
+  const { selectContact } = useNavigationActions();
+  const { colors, language, t } = usePreferences();
+  const insets = useSafeAreaInsets();
+
+  const [editingSizes, setEditingSizes] = useState(false);
+  const [clothingInput, setClothingInput] = useState(c.clothing_size ?? '');
+  const [shoesInput, setShoesInput] = useState(c.shoe_size ?? '');
+  const [draft, setDraft] = useState('');
+  const [draftUrl, setDraftUrl] = useState('');
+  const [showUrlInput, setShowUrlInput] = useState(false);
+  const [draftType, setDraftType] = useState<GiftTagType>(
+    (c.buy_gift ?? 1) === 1 ? 'wishlist_item' : 'like'
+  );
+  const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+
+  // Geçmiş hediye ekleme paneli
+  const [showAddHistory, setShowAddHistory] = useState(false);
+  const [histYear, setHistYear] = useState(String(new Date().getFullYear() - 1));
+  const [histTitle, setHistTitle] = useState('');
+  const [histPrice, setHistPrice] = useState('');
+
+  const enterOpacity = useSharedValue(0);
+  useEffect(() => {
+    enterOpacity.value = withTiming(1, {
+      duration: 120,
+      easing: Easing.out(Easing.quad),
+    });
+  }, [enterOpacity]);
+
+  const detailEnterStyle = useAnimatedStyle(() => ({
+    opacity: enterOpacity.value,
+  }));
+
+  const composerTypes: { key: GiftTagType; label: string }[] = useMemo(
+    () => [
+      { key: 'wishlist_item', label: t('giftIdeaTab') },
+      { key: 'like', label: t('likeTab') },
+      { key: 'dislike', label: t('dislikeTab') },
+    ],
+    [t]
+  );
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvent, () => setIsKeyboardVisible(true));
+    const hideSub = Keyboard.addListener(hideEvent, () => setIsKeyboardVisible(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    setClothingInput(c.clothing_size ?? '');
+    setShoesInput(c.shoe_size ?? '');
+  }, [c.id, c.clothing_size, c.shoe_size]);
+
+  const isGiftActive = (c.buy_gift ?? 1) === 1;
+
+  const availableComposerTypes = useMemo(() => {
+    if (!isGiftActive) {
+      return composerTypes.filter((ct) => ct.key !== 'wishlist_item');
+    }
+    return composerTypes;
+  }, [isGiftActive, composerTypes]);
+
+  useEffect(() => {
+    if (!isGiftActive && draftType === 'wishlist_item') {
+      setDraftType('like');
+    }
+  }, [isGiftActive, draftType]);
+
   const tagsOf = (tagType: GiftTagType) => (c.gift_tags || []).filter((g) => g.type === tagType);
   const days = c.days_until_next_birthday ?? 0;
   const imminent = days <= 7;
@@ -360,328 +441,356 @@ export const ContactDetailScreen: React.FC = () => {
   const budgetRatio = hasBudget ? Math.min(1, Math.max(0, spent / targetBudgetNum)) : 0;
 
   return (
-    <SafeAreaView style={[styles.screen, { backgroundColor: colors.canvas }]} edges={['top', 'left', 'right']}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-        <ScrollView
-          key={c.id}
-          contentContainerStyle={[styles.content, { paddingBottom: isKeyboardVisible ? space.xxl : space.xl }]}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
-          showsVerticalScrollIndicator={false}
-        >
-          {/* Üst Navigasyon & Düzenle Butonu */}
-          <View style={styles.topNavRow}>
-            <BackLink onPress={() => selectContact(null)} label={t('backToContacts')} color={colors.ink} />
-            <PressableScale
-              onPress={() => setIsEditModalOpen(true)}
-              hitSlop={12}
-              style={[styles.editBtn, { borderColor: colors.hairline }]}
-            >
-              <Feather name="edit-2" size={14} color={colors.ink} />
-              <Text style={[styles.editBtnText, { color: colors.ink }]}>{t('edit')}</Text>
-            </PressableScale>
-          </View>
-
-          {/* Kimlik & Burç */}
-          <View style={{ marginTop: space.xl }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-              <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
-                {getTierLabel(c.priority_tier, language)}  ·  {formatEventDate(c.next_birthday_date, language)}
-              </Text>
-              {c.zodiac_sign?.symbol && c.zodiac_sign?.name ? (
-                <Text style={[type.eyebrow, { color: colors.accent }]}>
-                  ·  {c.zodiac_sign.symbol} {getZodiacName(c.zodiac_sign.name, language)}
-                </Text>
-              ) : null}
-            </View>
-            <Text style={[type.display, { marginTop: space.sm, color: colors.ink }]} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.7}>
-              {c.name}
-            </Text>
-          </View>
-
-          {/* Gün sayısı ve yaş */}
-          <View style={styles.figures}>
-            <View style={styles.figure}>
-              {days === 0 ? (
-                <Text style={[styles.bigNumber, { color: colors.accent, fontStyle: 'italic', fontSize: 40 }]}>{t('today')}</Text>
-              ) : (
-                <Text style={[styles.bigNumber, { color: colors.ink }, imminent && { color: colors.accent }]}>{days}</Text>
-              )}
-              <Text style={[styles.figureLabel, { color: colors.inkMuted }]}>{days === 0 ? eventLabel : t('daysLeft')}</Text>
-            </View>
-            <View style={[styles.vRule, { backgroundColor: colors.hairline }]} />
-            <View style={styles.figure}>
-              <Text style={[styles.bigNumber, { color: colors.ink }]}>{c.upcoming_age ?? '—'}</Text>
-              <Text style={[styles.figureLabel, { color: colors.inkMuted }]}>
-                {c.upcoming_age != null
-                  ? c.event_type === 'anniversary'
-                    ? t('upcomingAnniversary', { age: c.upcoming_age })
-                    : t('upcomingAgeTurns', { age: c.upcoming_age })
-                  : t('ageUnknown')}
-              </Text>
-            </View>
-          </View>
-
-          {/* Bütçe Kartı */}
-          {isGiftActive && hasBudget && (
-            <View style={[styles.budgetCard, { backgroundColor: colors.bone, borderColor: colors.hairline }]}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Text style={[type.eyebrow, { color: colors.inkMuted }]}>{t('giftBudget')}</Text>
-                <Text style={[styles.budgetNumbers, { color: colors.ink }]}>
-                  {spent.toLocaleString(language === 'en' ? 'en-US' : 'tr-TR')} {language === 'en' ? '' : 'TL'} / <Text style={{ color: colors.inkMuted }}>{targetBudgetNum.toLocaleString(language === 'en' ? 'en-US' : 'tr-TR')} {language === 'en' ? '' : 'TL'}</Text>
-                </Text>
-              </View>
-              <View style={[styles.budgetTrack, { backgroundColor: colors.stone }]}>
-                <View style={[styles.budgetFill, { width: `${budgetRatio * 100}%`, backgroundColor: budgetRatio >= 1 ? colors.accent : colors.ink }]} />
-              </View>
-            </View>
-          )}
-
-          {c.notes ? <Text style={[styles.notes, { color: colors.inkMuted }]}>{c.notes}</Text> : null}
-
-          {/* Hediye durumu */}
-          {isGiftActive && (
-            <View style={[styles.sectionRow, { borderTopColor: colors.hairline, borderBottomColor: colors.hairline }]}>
-              <View>
-                <Text style={[type.eyebrow, { color: colors.inkMuted }]}>{t('giftStatus')}</Text>
-                <Text style={[type.meta, { marginTop: 4, color: colors.inkMuted }]}>{t('tapToCycle')}</Text>
-              </View>
-              <GiftStatusSwitch status={c.gift_status} onCycle={() => cycleGiftStatus(c.id)} />
-            </View>
-          )}
-
-          {/* Hatırlatma Planı */}
-          <PressableScale
-            onPress={() => {
-              haptic('light');
-              setIsEditModalOpen(true);
-            }}
-            style={[
-              styles.sectionRow,
-              {
-                borderTopWidth: isGiftActive ? 0 : hairlineWidth,
-                borderTopColor: colors.hairline,
-                borderBottomColor: colors.hairline,
-              },
-            ]}
+    <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: colors.canvas, zIndex: 10 }, detailEnterStyle]}>
+      <SafeAreaView style={[styles.screen, { backgroundColor: colors.canvas }]} edges={['top', 'left', 'right']}>
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+          <ScrollView
+            contentContainerStyle={[styles.content, { paddingBottom: isKeyboardVisible ? space.xxl : space.xl }]}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+            showsVerticalScrollIndicator={false}
           >
-            <View style={{ flex: 1, paddingRight: space.md }}>
-              <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
-                {language === 'en' ? 'Reminder Schedule' : 'Hatırlatma Planı'}
-              </Text>
-              <Text style={[type.meta, { marginTop: 4, color: colors.ink }]}>
-                {formatContactReminderSummary(c, language)}
-              </Text>
+            {/* Üst Navigasyon & Düzenle Butonu */}
+            <View style={styles.topNavRow}>
+              <BackLink onPress={() => selectContact(null)} label={t('backToContacts')} color={colors.ink} />
+              <PressableScale
+                onPress={() => setIsEditModalOpen(true)}
+                hitSlop={12}
+                style={[styles.editBtn, { borderColor: colors.hairline }]}
+              >
+                <Feather name="edit-2" size={14} color={colors.ink} />
+                <Text style={[styles.editBtnText, { color: colors.ink }]}>{t('edit')}</Text>
+              </PressableScale>
             </View>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-              <Feather name="bell" size={14} color={colors.accent} />
-              <Feather name="chevron-right" size={16} color={colors.inkFaint} />
-            </View>
-          </PressableScale>
 
-          {/* Bedenler */}
-          {isGiftActive && (
-            <>
-              <View style={[styles.sectionHead, { borderBottomColor: colors.hairline }]}>
-                <Text style={[type.eyebrow, { color: colors.inkMuted }]}>{t('sizes')}</Text>
-                <PressableScale
-                  onPress={() => (editingSizes ? saveSizes() : setEditingSizes(true))}
-                  hapticProfile={editingSizes ? 'none' : 'light'}
-                  hitSlop={12}
-                >
-                  <Text style={[styles.action, { color: colors.accent }]}>{editingSizes ? t('save') : t('edit')}</Text>
-                </PressableScale>
-              </View>
-              {editingSizes ? (
-                <View style={styles.sizeEdit}>
-                  <SizeInput label={t('topSize')} value={clothingInput} onChangeText={setClothingInput} placeholder="L" colors={colors} />
-                  <SizeInput label={t('shoeSize')} value={shoesInput} onChangeText={setShoesInput} placeholder="43" colors={colors} />
-                </View>
-              ) : (
-                <Text style={[styles.sizes, { color: colors.ink }]}>
-                  <Text style={[styles.sizeKey, { color: colors.inkMuted }]}>{t('topSize').toUpperCase()} </Text>
-                  {c.clothing_size || '—'}
-                  <Text style={[styles.sizeSep, { color: colors.inkFaint }]}>{'   •   '}</Text>
-                  <Text style={[styles.sizeKey, { color: colors.inkMuted }]}>{t('shoes').toUpperCase()} </Text>
-                  {c.shoe_size || '—'}
+            {/* Kimlik & Burç */}
+            <View style={{ marginTop: space.xl }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.sm }}>
+                <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
+                  {getTierLabel(c.priority_tier, language)}  ·  {formatEventDate(c.next_birthday_date, language)}
                 </Text>
-              )}
-            </>
-          )}
+                {c.zodiac_sign?.symbol && c.zodiac_sign?.name ? (
+                  <Text style={[type.eyebrow, { color: colors.accent }]}>
+                    ·  {c.zodiac_sign.symbol} {getZodiacName(c.zodiac_sign.name, language)}
+                  </Text>
+                ) : null}
+              </View>
+              <Text style={[type.display, { marginTop: space.sm, color: colors.ink }]} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.7}>
+                {c.name}
+              </Text>
+            </View>
 
-          {/* Hediye Fikirleri (Bağlantı Açılabilir) */}
-          {isGiftActive && (
+            {/* Gün sayısı ve yaş */}
+            <View style={styles.figures}>
+              <View style={styles.figure}>
+                {days === 0 ? (
+                  <Text style={[styles.bigNumber, { color: colors.accent, fontStyle: 'italic', fontSize: 40 }]}>{t('today')}</Text>
+                ) : (
+                  <Text style={[styles.bigNumber, { color: colors.ink }, imminent && { color: colors.accent }]}>{days}</Text>
+                )}
+                <Text style={[styles.figureLabel, { color: colors.inkMuted }]}>{days === 0 ? eventLabel : t('daysLeft')}</Text>
+              </View>
+              <View style={[styles.vRule, { backgroundColor: colors.hairline }]} />
+              <View style={styles.figure}>
+                <Text style={[styles.bigNumber, { color: colors.ink }]}>{c.upcoming_age ?? '—'}</Text>
+                <Text style={[styles.figureLabel, { color: colors.inkMuted }]}>
+                  {c.upcoming_age != null
+                    ? c.event_type === 'anniversary'
+                      ? t('upcomingAnniversary', { age: c.upcoming_age })
+                      : t('upcomingAgeTurns', { age: c.upcoming_age })
+                    : t('ageUnknown')}
+                </Text>
+              </View>
+            </View>
+
+            {/* Bütçe Kartı */}
+            {isGiftActive && hasBudget && (
+              <View style={[styles.budgetCard, { backgroundColor: colors.bone, borderColor: colors.hairline }]}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Text style={[type.eyebrow, { color: colors.inkMuted }]}>{t('giftBudget')}</Text>
+                  <Text style={[styles.budgetNumbers, { color: colors.ink }]}>
+                    {spent.toLocaleString(language === 'en' ? 'en-US' : 'tr-TR')} {language === 'en' ? '' : 'TL'} / <Text style={{ color: colors.inkMuted }}>{targetBudgetNum.toLocaleString(language === 'en' ? 'en-US' : 'tr-TR')} {language === 'en' ? '' : 'TL'}</Text>
+                  </Text>
+                </View>
+                <View style={[styles.budgetTrack, { backgroundColor: colors.stone }]}>
+                  <View style={[styles.budgetFill, { width: `${budgetRatio * 100}%`, backgroundColor: budgetRatio >= 1 ? colors.accent : colors.ink }]} />
+                </View>
+              </View>
+            )}
+
+            {c.notes ? <Text style={[styles.notes, { color: colors.inkMuted }]}>{c.notes}</Text> : null}
+
+            {/* Hediye durumu */}
+            {isGiftActive && (
+              <View style={[styles.sectionRow, { borderTopColor: colors.hairline, borderBottomColor: colors.hairline }]}>
+                <View>
+                  <Text style={[type.eyebrow, { color: colors.inkMuted }]}>{t('giftStatus')}</Text>
+                  <Text style={[type.meta, { marginTop: 4, color: colors.inkMuted }]}>{t('tapToCycle')}</Text>
+                </View>
+                <GiftStatusSwitch status={c.gift_status} onCycle={() => cycleGiftStatus(c.id)} />
+              </View>
+            )}
+
+            {/* Hatırlatma Planı */}
+            <PressableScale
+              inScrollView
+              onPress={() => {
+                haptic('light');
+                setIsEditModalOpen(true);
+              }}
+              style={[
+                styles.sectionRow,
+                {
+                  borderTopWidth: isGiftActive ? 0 : hairlineWidth,
+                  borderTopColor: colors.hairline,
+                  borderBottomColor: colors.hairline,
+                },
+              ]}
+            >
+              <View style={{ flex: 1, paddingRight: space.md }}>
+                <Text style={[type.eyebrow, { color: colors.inkMuted }]}>
+                  {language === 'en' ? 'Reminder Schedule' : 'Hatırlatma Planı'}
+                </Text>
+                <Text style={[type.meta, { marginTop: 4, color: colors.ink }]}>
+                  {formatContactReminderSummary(c, language)}
+                </Text>
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <Feather name="bell" size={14} color={colors.accent} />
+                <Feather name="chevron-right" size={16} color={colors.inkFaint} />
+              </View>
+            </PressableScale>
+
+            {/* Bedenler */}
+            {isGiftActive && (
+              <>
+                <View style={[styles.sectionHead, { borderBottomColor: colors.hairline }]}>
+                  <Text style={[type.eyebrow, { color: colors.inkMuted }]}>{t('sizes')}</Text>
+                  <PressableScale
+                    onPress={() => (editingSizes ? saveSizes() : setEditingSizes(true))}
+                    hapticProfile={editingSizes ? 'none' : 'light'}
+                    hitSlop={12}
+                  >
+                    <Text style={[styles.action, { color: colors.accent }]}>{editingSizes ? t('save') : t('edit')}</Text>
+                  </PressableScale>
+                </View>
+                {editingSizes ? (
+                  <View style={styles.sizeEdit}>
+                    <SizeInput label={t('topSize')} value={clothingInput} onChangeText={setClothingInput} placeholder="L" colors={colors} />
+                    <SizeInput label={t('shoeSize')} value={shoesInput} onChangeText={setShoesInput} placeholder="43" colors={colors} />
+                  </View>
+                ) : (
+                  <Text style={[styles.sizes, { color: colors.ink }]}>
+                    <Text style={[styles.sizeKey, { color: colors.inkMuted }]}>{t('topSize').toUpperCase()} </Text>
+                    {c.clothing_size || '—'}
+                    <Text style={[styles.sizeSep, { color: colors.inkFaint }]}>{'   •   '}</Text>
+                    <Text style={[styles.sizeKey, { color: colors.inkMuted }]}>{t('shoes').toUpperCase()} </Text>
+                    {c.shoe_size || '—'}
+                  </Text>
+                )}
+              </>
+            )}
+
+            {/* Hediye Fikirleri (Bağlantı Açılabilir) */}
+            {isGiftActive && (
+              <TagSection
+                title={t('giftIdeas')}
+                tags={tagsOf('wishlist_item')}
+                empty={t('noGiftIdeas')}
+                onRemove={removeTag}
+                onOpenUrl={openUrl}
+                colors={colors}
+                t={t}
+              />
+            )}
             <TagSection
-              title={t('giftIdeas')}
-              tags={tagsOf('wishlist_item')}
-              empty={t('noGiftIdeas')}
+              title={t('likes')}
+              tags={tagsOf('like')}
+              empty={t('noLikes')}
               onRemove={removeTag}
-              onOpenUrl={openUrl}
               colors={colors}
               t={t}
             />
-          )}
-          <TagSection
-            title={t('likes')}
-            tags={tagsOf('like')}
-            empty={t('noLikes')}
-            onRemove={removeTag}
-            colors={colors}
-            t={t}
-          />
-          <TagSection
-            title={t('dislikes')}
-            tags={tagsOf('dislike')}
-            empty={t('noDislikes')}
-            onRemove={removeTag}
-            colors={colors}
-            t={t}
-          />
+            <TagSection
+              title={t('dislikes')}
+              tags={tagsOf('dislike')}
+              empty={t('noDislikes')}
+              onRemove={removeTag}
+              colors={colors}
+              t={t}
+            />
 
-          {/* Geçmiş Yıllar Hediyeleri */}
-          {isGiftActive && (
-            <View style={{ marginTop: space.xl }}>
-              <View style={[styles.sectionHead, { borderBottomColor: colors.hairline }]}>
-                <Text style={[type.eyebrow, { color: colors.inkMuted }]}>{t('pastGifts')}</Text>
-                <PressableScale
-                  onPress={() => setShowAddHistory(!showAddHistory)}
-                  hitSlop={10}
-                >
-                  <Text style={[styles.action, { color: colors.accent }]}>
-                    {showAddHistory ? t('close') : t('addPastGift')}
-                  </Text>
-                </PressableScale>
-              </View>
-
-              {showAddHistory && (
-                <View style={[styles.addHistoryPanel, { backgroundColor: colors.bone, borderColor: colors.hairline }]}>
-                  <View style={{ flexDirection: 'row', gap: space.md }}>
-                    <TextInput
-                      value={histYear}
-                      onChangeText={setHistYear}
-                      placeholder="2025"
-                      placeholderTextColor={colors.inkFaint}
-                      keyboardType="numeric"
-                      style={[styles.histYearInput, { color: colors.ink, borderBottomColor: colors.ink }]}
-                    />
-                    <TextInput
-                      value={histTitle}
-                      onChangeText={setHistTitle}
-                      placeholder={t('pastGiftNamePlaceholder')}
-                      placeholderTextColor={colors.inkFaint}
-                      style={[styles.histTitleInput, { color: colors.ink, borderBottomColor: colors.ink }]}
-                    />
-                  </View>
-                  <View style={{ flexDirection: 'row', gap: space.md, marginTop: space.sm, alignItems: 'center' }}>
-                    <TextInput
-                      value={histPrice}
-                      onChangeText={setHistPrice}
-                      placeholder={t('amountPlaceholder')}
-                      placeholderTextColor={colors.inkFaint}
-                      keyboardType="numeric"
-                      style={[styles.histPriceInput, { color: colors.ink, borderBottomColor: colors.ink }]}
-                    />
-                    <PressableScale
-                      onPress={handleAddHistory}
-                      style={[styles.histSaveBtn, { backgroundColor: colors.ink }]}
-                    >
-                      <Text style={[styles.histSaveBtnText, { color: colors.canvas }]}>{t('save')}</Text>
-                    </PressableScale>
-                  </View>
+            {/* Geçmiş Yıllar Hediyeleri */}
+            {isGiftActive && (
+              <View style={{ marginTop: space.xl }}>
+                <View style={[styles.sectionHead, { borderBottomColor: colors.hairline }]}>
+                  <Text style={[type.eyebrow, { color: colors.inkMuted }]}>{t('pastGifts')}</Text>
+                  <PressableScale
+                    onPress={() => setShowAddHistory(!showAddHistory)}
+                    hitSlop={10}
+                  >
+                    <Text style={[styles.action, { color: colors.accent }]}>
+                      {showAddHistory ? t('close') : t('addPastGift')}
+                    </Text>
+                  </PressableScale>
                 </View>
-              )}
 
-              {c.gift_history && c.gift_history.length > 0 ? (
-                c.gift_history.map((hist) => (
-                  <View key={hist.id} style={[styles.historyRow, { borderBottomColor: colors.hairline }]}>
-                    <Text style={[styles.historyYear, { color: colors.accent }]}>{hist.year}</Text>
-                    <View style={{ flex: 1, paddingHorizontal: space.sm }}>
-                      <Text style={[styles.historyTitle, { color: colors.ink }]}>{hist.title}</Text>
-                      {hist.price != null && !isNaN(Number(hist.price)) && (
-                        <Text style={[type.meta, { color: colors.inkMuted, fontSize: 12 }]}>
-                          {Number(hist.price).toLocaleString(language === 'en' ? 'en-US' : 'tr-TR')} {language === 'en' ? '' : 'TL'}
-                        </Text>
-                      )}
+                {showAddHistory && (
+                  <View style={[styles.addHistoryPanel, { backgroundColor: colors.bone, borderColor: colors.hairline }]}>
+                    <View style={{ flexDirection: 'row', gap: space.md }}>
+                      <TextInput
+                        value={histYear}
+                        onChangeText={setHistYear}
+                        placeholder="2025"
+                        placeholderTextColor={colors.inkFaint}
+                        keyboardType="numeric"
+                        style={[styles.histYearInput, { color: colors.ink, borderBottomColor: colors.ink }]}
+                      />
+                      <TextInput
+                        value={histTitle}
+                        onChangeText={setHistTitle}
+                        placeholder={t('pastGiftNamePlaceholder')}
+                        placeholderTextColor={colors.inkFaint}
+                        style={[styles.histTitleInput, { color: colors.ink, borderBottomColor: colors.ink }]}
+                      />
                     </View>
-                    <PressableScale onPress={() => deleteGiftHistoryItem(hist.id)} hitSlop={10}>
-                      <Feather name="trash-2" size={14} color={colors.inkFaint} />
-                    </PressableScale>
+                    <View style={{ flexDirection: 'row', gap: space.md, marginTop: space.sm, alignItems: 'center' }}>
+                      <TextInput
+                        value={histPrice}
+                        onChangeText={setHistPrice}
+                        placeholder={t('amountPlaceholder')}
+                        placeholderTextColor={colors.inkFaint}
+                        keyboardType="numeric"
+                        style={[styles.histPriceInput, { color: colors.ink, borderBottomColor: colors.ink }]}
+                      />
+                      <PressableScale
+                        onPress={handleAddHistory}
+                        style={[styles.histSaveBtn, { backgroundColor: colors.ink }]}
+                      >
+                        <Text style={[styles.histSaveBtnText, { color: colors.canvas }]}>{t('save')}</Text>
+                      </PressableScale>
+                    </View>
                   </View>
-                ))
-              ) : (
-                <Text style={[styles.empty, { color: colors.inkFaint }]}>{t('noPastGifts')}</Text>
-              )}
-            </View>
-          )}
+                )}
 
-          {/* Kişiyi Sil */}
-          <PressableScale onPress={confirmDelete} hapticProfile="none" style={styles.danger} hitSlop={8}>
-            <Text style={[styles.dangerText, { color: colors.accent }]}>{t('deleteContact')}</Text>
-          </PressableScale>
-          <View style={{ height: space.xl }} />
-        </ScrollView>
-
-        {/* Hızlı ekleme Barı */}
-        <View style={[styles.composer, { backgroundColor: colors.canvas, borderTopColor: colors.hairline, paddingBottom: composerBottomPadding }]}>
-          <View style={styles.composerTypes}>
-            {availableComposerTypes.map((item) => (
-              <PressableScale key={item.key} onPress={() => setDraftType(item.key)} hapticProfile="selection" scaleTo={0.94} style={styles.composerType}>
-                <Text style={[styles.composerTypeText, { color: colors.inkFaint }, draftType === item.key && { color: colors.ink }]}>
-                  {item.label}
-                </Text>
-                <View style={[styles.tierLine, draftType === item.key && { backgroundColor: colors.accent }]} />
-              </PressableScale>
-            ))}
-          </View>
-
-          {draftType === 'wishlist_item' && showUrlInput && (
-            <TextInput
-              value={draftUrl}
-              onChangeText={setDraftUrl}
-              placeholder={t('webLinkPlaceholder')}
-              placeholderTextColor={colors.inkFaint}
-              selectionColor={colors.accent}
-              autoCapitalize="none"
-              keyboardType="url"
-              style={[styles.urlInput, { color: colors.ink, borderBottomColor: colors.hairline }]}
-            />
-          )}
-
-          <View style={styles.composerRow}>
-            {draftType === 'wishlist_item' && (
-              <PressableScale
-                onPress={() => setShowUrlInput(!showUrlInput)}
-                hitSlop={8}
-                style={[styles.linkToggle, { backgroundColor: showUrlInput ? colors.bone : 'transparent' }]}
-              >
-                <Feather name="link" size={16} color={showUrlInput ? colors.accent : colors.inkFaint} />
-              </PressableScale>
+                {c.gift_history && c.gift_history.length > 0 ? (
+                  c.gift_history.map((hist) => (
+                    <View key={hist.id} style={[styles.historyRow, { borderBottomColor: colors.hairline }]}>
+                      <Text style={[styles.historyYear, { color: colors.accent }]}>{hist.year}</Text>
+                      <View style={{ flex: 1, paddingHorizontal: space.sm }}>
+                        <Text style={[styles.historyTitle, { color: colors.ink }]}>{hist.title}</Text>
+                        {hist.price != null && !isNaN(Number(hist.price)) && (
+                          <Text style={[type.meta, { color: colors.inkMuted, fontSize: 12 }]}>
+                            {Number(hist.price).toLocaleString(language === 'en' ? 'en-US' : 'tr-TR')} {language === 'en' ? '' : 'TL'}
+                          </Text>
+                        )}
+                      </View>
+                      <PressableScale onPress={() => deleteGiftHistoryItem(hist.id)} hitSlop={10}>
+                        <Feather name="trash-2" size={14} color={colors.inkFaint} />
+                      </PressableScale>
+                    </View>
+                  ))
+                ) : (
+                  <Text style={[styles.empty, { color: colors.inkFaint }]}>{t('noPastGifts')}</Text>
+                )}
+              </View>
             )}
-            <TextInput
-              value={draft}
-              onChangeText={setDraft}
-              onSubmitEditing={submitDraft}
-              returnKeyType="done"
-              placeholder={getComposerPlaceholder(draftType, c.name, language)}
-              placeholderTextColor={colors.inkFaint}
-              selectionColor={colors.accent}
-              style={[styles.composerInput, { color: colors.ink, borderBottomColor: colors.ink }]}
-            />
-            <PressableScale onPress={submitDraft} hapticProfile="none" hitSlop={10} style={[styles.send, { backgroundColor: colors.ink }]} accessibilityLabel={t('addTagBtn')}>
-              <Feather name="arrow-up" size={18} color={colors.canvas} />
-            </PressableScale>
-          </View>
-        </View>
-      </KeyboardAvoidingView>
 
-      <EditContactModal
-        visible={isEditModalOpen}
-        contact={c}
-        onClose={() => setIsEditModalOpen(false)}
-      />
-    </SafeAreaView>
+            {/* Kişiyi Sil */}
+            <PressableScale onPress={confirmDelete} hapticProfile="none" style={styles.danger} hitSlop={8}>
+              <Text style={[styles.dangerText, { color: colors.accent }]}>{t('deleteContact')}</Text>
+            </PressableScale>
+            <View style={{ height: space.xl }} />
+          </ScrollView>
+
+          {/* Hızlı ekleme Barı */}
+          <View style={[styles.composer, { backgroundColor: colors.canvas, borderTopColor: colors.hairline, paddingBottom: composerBottomPadding }]}>
+            <View style={styles.composerTypes}>
+              {availableComposerTypes.map((item) => (
+                <PressableScale key={item.key} onPress={() => setDraftType(item.key)} hapticProfile="selection" scaleTo={0.94} style={styles.composerType}>
+                  <Text style={[styles.composerTypeText, { color: colors.inkFaint }, draftType === item.key && { color: colors.ink }]}>
+                    {item.label}
+                  </Text>
+                  <View style={[styles.tierLine, draftType === item.key && { backgroundColor: colors.accent }]} />
+                </PressableScale>
+              ))}
+            </View>
+
+            {draftType === 'wishlist_item' && showUrlInput && (
+              <TextInput
+                value={draftUrl}
+                onChangeText={setDraftUrl}
+                placeholder={t('webLinkPlaceholder')}
+                placeholderTextColor={colors.inkFaint}
+                selectionColor={colors.accent}
+                autoCapitalize="none"
+                keyboardType="url"
+                style={[styles.urlInput, { color: colors.ink, borderBottomColor: colors.hairline }]}
+              />
+            )}
+
+            <View style={styles.composerRow}>
+              {draftType === 'wishlist_item' && (
+                <PressableScale
+                  onPress={() => setShowUrlInput(!showUrlInput)}
+                  hitSlop={8}
+                  style={[styles.linkToggle, { backgroundColor: showUrlInput ? colors.bone : 'transparent' }]}
+                >
+                  <Feather name="link" size={16} color={showUrlInput ? colors.accent : colors.inkFaint} />
+                </PressableScale>
+              )}
+              <TextInput
+                value={draft}
+                onChangeText={setDraft}
+                onSubmitEditing={submitDraft}
+                returnKeyType="done"
+                placeholder={getComposerPlaceholder(draftType, c.name, language)}
+                placeholderTextColor={colors.inkFaint}
+                selectionColor={colors.accent}
+                style={[styles.composerInput, { color: colors.ink, borderBottomColor: colors.ink }]}
+              />
+              <PressableScale onPress={submitDraft} hapticProfile="none" hitSlop={10} style={[styles.send, { backgroundColor: colors.ink }]} accessibilityLabel={t('addTagBtn')}>
+                <Feather name="arrow-up" size={18} color={colors.canvas} />
+              </PressableScale>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+
+        {isEditModalOpen && (
+          <EditContactModal
+            visible={isEditModalOpen}
+            contact={c}
+            onClose={() => setIsEditModalOpen(false)}
+          />
+        )}
+      </SafeAreaView>
+    </Animated.View>
   );
-};
+});
+
+export const ContactDetailScreen: React.FC = React.memo(() => {
+  const { contacts } = useContacts();
+  const { colors } = usePreferences();
+  const selectedContactId = useSelectedContactId();
+
+  useEffect(() => {
+    Keyboard.dismiss();
+  }, [selectedContactId]);
+
+  const selectedContact = useMemo(
+    () => contacts.find((c) => c.id === selectedContactId) || null,
+    [contacts, selectedContactId]
+  );
+
+  return (
+    <View style={[styles.screen, { backgroundColor: colors.canvas }]}>
+      <ContactsDirectory hidden={Boolean(selectedContact)} />
+      {selectedContact && (
+        <ContactDetailView key={selectedContact.id} contact={selectedContact} />
+      )}
+    </View>
+  );
+});
 
 const BackLink: React.FC<{ onPress: () => void; label?: string; color: string }> = ({ onPress, label = 'Contacts', color }) => (
   <PressableScale onPress={onPress} hitSlop={12} scaleTo={0.94} style={styles.back} accessibilityRole="button" accessibilityLabel={label}>
@@ -861,6 +970,7 @@ const TagSection: React.FC<{
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
+  hiddenLayer: { opacity: 0 },
   content: { paddingHorizontal: space.lg, paddingTop: space.lg },
   topNavRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   back: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
@@ -993,6 +1103,7 @@ const styles = StyleSheet.create({
   },
   quickActionsBar: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: space.sm,
     marginTop: space.sm,
   },

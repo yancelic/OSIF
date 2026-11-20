@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, {
   interpolate,
   interpolateColor,
@@ -11,10 +11,9 @@ import Animated, {
 } from 'react-native-reanimated';
 import { Feather } from '@expo/vector-icons';
 import { GiftStatus } from '../types/index';
-import { PressableScale } from './PressableScale';
-import { fonts, getThemeColors, springs } from './theme';
+import { fonts, springs } from './theme';
 import { haptic } from './haptics';
-import { useApp } from '../context/AppContext';
+import { usePreferences } from '../context/AppContext';
 import { getGiftStatusLabel } from './labels';
 
 const ORDER: GiftStatus[] = ['not_started', 'searching', 'ready'];
@@ -41,9 +40,8 @@ interface Props {
  * "Hazır" konumunda iz is siyahına dolar, düğme kiremit damga rengine geçer,
  * onay işareti belirir ve success haptic tetiklenir.
  */
-export const GiftStatusSwitch: React.FC<Props> = ({ status, onCycle }) => {
-  const { themeMode, language } = useApp();
-  const colors = getThemeColors(themeMode);
+export const GiftStatusSwitch: React.FC<Props> = React.memo(({ status, onCycle }) => {
+  const { colors, language } = usePreferences();
 
   const displayStatusLabel = getGiftStatusLabel(status, language);
 
@@ -53,14 +51,18 @@ export const GiftStatusSwitch: React.FC<Props> = ({ status, onCycle }) => {
   const mounted = useRef(false);
 
   useEffect(() => {
+    if (!mounted.current) {
+      mounted.current = true;
+      progress.value = index;
+      return;
+    }
     progress.value = withSpring(index, springs.detent);
-    if (mounted.current && status === 'ready') {
+    if (status === 'ready') {
       stamp.value = withSequence(
         withTiming(1.18, { duration: 60 }),
         withSpring(1, springs.stamp)
       );
     }
-    mounted.current = true;
   }, [index, status, progress, stamp]);
 
   const trackStyle = useAnimatedStyle(() => ({
@@ -69,7 +71,7 @@ export const GiftStatusSwitch: React.FC<Props> = ({ status, onCycle }) => {
       [0, 1, 2],
       [colors.bone, colors.stone, colors.ink]
     ),
-  }));
+  }), [colors]);
 
   const knobStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: progress.value * STEP }],
@@ -78,7 +80,7 @@ export const GiftStatusSwitch: React.FC<Props> = ({ status, onCycle }) => {
       [0, 1, 2],
       [colors.canvas, colors.canvas, colors.accent]
     ),
-  }));
+  }), [colors]);
 
   const checkStyle = useAnimatedStyle(() => ({
     opacity: interpolate(progress.value, [1.4, 2], [0, 1], 'clamp'),
@@ -88,7 +90,7 @@ export const GiftStatusSwitch: React.FC<Props> = ({ status, onCycle }) => {
   const labelStyle = useAnimatedStyle(() => ({
     transform: [{ scale: stamp.value }],
     color: interpolateColor(progress.value, [0, 1.6, 2], [colors.inkFaint, colors.inkMuted, colors.accent]),
-  }));
+  }), [colors]);
 
   const handlePress = () => {
     const next = ORDER[(index + 1) % ORDER.length];
@@ -98,11 +100,10 @@ export const GiftStatusSwitch: React.FC<Props> = ({ status, onCycle }) => {
 
   return (
     <View style={styles.wrap}>
-      <PressableScale
+      <Pressable
         onPress={handlePress}
-        hapticProfile="none"
-        scaleTo={0.92}
         hitSlop={12}
+        style={({ pressed }) => (pressed ? { opacity: 0.85 } : undefined)}
         accessibilityRole="switch"
         accessibilityLabel={`${language === 'en' ? 'Gift status' : 'Hediye durumu'}: ${displayStatusLabel}`}
         accessibilityState={{ checked: status === 'ready' }}
@@ -114,11 +115,11 @@ export const GiftStatusSwitch: React.FC<Props> = ({ status, onCycle }) => {
             </Animated.View>
           </Animated.View>
         </Animated.View>
-      </PressableScale>
+      </Pressable>
       <Animated.Text style={[styles.label, labelStyle]}>{displayStatusLabel}</Animated.Text>
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   wrap: { alignItems: 'flex-end' },

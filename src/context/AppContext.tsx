@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState, ReactNode } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, ReactNode } from 'react';
 import { AppState } from 'react-native';
 import {
   ContactWithDetails,
@@ -50,6 +50,7 @@ import {
   NotificationEngineName,
   OSIFSystemDiagnostics,
 } from '../services/safeNotifications';
+import { getThemeColors, ThemeColors } from '../ui/theme';
 import { Language, TranslationKey, t as translate } from '../utils/i18n';
 import { refreshAppWidget } from '../widgets/widgetTaskHandler';
 
@@ -67,6 +68,101 @@ const parseLocalDate = (iso: string): Date => {
   const [y, m, d] = iso.split('-').map(Number);
   return new Date(y, (m || 1) - 1, d || 1);
 };
+
+const areNativeDiagnosticsEqual = (
+  a: OSIFSystemDiagnostics | null,
+  b: OSIFSystemDiagnostics | null
+): boolean => {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.manufacturer === b.manufacturer &&
+    a.brand === b.brand &&
+    a.model === b.model &&
+    a.sdkInt === b.sdkInt &&
+    a.isXiaomiFamily === b.isXiaomiFamily &&
+    a.notificationsEnabled === b.notificationsEnabled &&
+    a.canScheduleExactAlarms === b.canScheduleExactAlarms &&
+    a.isIgnoringBatteryOptimizations === b.isIgnoringBatteryOptimizations &&
+    a.channelId === b.channelId &&
+    a.channelImportance === b.channelImportance &&
+    a.nativeAlarmCount === b.nativeAlarmCount
+  );
+};
+
+export interface PreferencesContextType {
+  themeMode: ThemeMode;
+  colors: ThemeColors;
+  language: Language;
+  isDevMode: boolean;
+  t: (key: TranslationKey, params?: Record<string, string | number>) => string;
+  setThemeMode: (mode: ThemeMode) => void;
+  setLanguage: (lang: Language) => Promise<void>;
+  toggleDevMode: () => Promise<boolean>;
+}
+
+export interface NavigationActionsContextType {
+  navigateTo: (screen: ScreenType, contactId?: string) => void;
+  selectContact: (contactId: string | null) => void;
+}
+
+export interface ScreenNavigationContextType extends NavigationActionsContextType {
+  activeScreen: ScreenType;
+  selectedContactId: string | null;
+}
+
+export interface ContactsContextType {
+  contacts: ContactWithDetails[];
+  sortedContacts: ContactWithDetails[];
+  currentSystemDate: string;
+  isMockActive: boolean;
+  isReady: boolean;
+  dbError: string | null;
+  retryLoad: () => Promise<void>;
+  setGiftStatus: (contactId: string, status: GiftStatus) => Promise<void>;
+  cycleGiftStatus: (contactId: string) => Promise<void>;
+  addContact: (input: CreateContactInput) => Promise<void>;
+  updateContactFull: (contactId: string, data: UpdateContactInput) => Promise<void>;
+  deleteContact: (contactId: string) => Promise<void>;
+  updateContactSizes: (contactId: string, clothing: string, shoes: string) => Promise<void>;
+  addTag: (contactId: string, type: GiftTagType, title: string, url?: string | null) => Promise<void>;
+  removeTag: (tagId: string) => Promise<void>;
+  addGiftHistoryItem: (contactId: string, year: number, title: string, price?: number | null, notes?: string | null) => Promise<void>;
+  deleteGiftHistoryItem: (id: string) => Promise<void>;
+  exportDataJSON: () => Promise<string>;
+  importDataJSON: (json: string) => Promise<{ contactsCount: number }>;
+  importCalendarContacts: (
+    candidates: {
+      id: string;
+      name: string;
+      birthMonth: number;
+      birthDay: number;
+      birthYear: number | null;
+      isAlreadyInDb: boolean;
+      existingContactId?: string;
+      selectedPriorityTier: import('../types/index').PriorityTier;
+    }[]
+  ) => Promise<{ insertedCount: number; updatedCount: number; affectedIds: string[] }>;
+  setMockDate: (newDate: string) => void;
+  resetMockDate: () => void;
+  shiftDate: (days: number) => void;
+  resetDatabase: () => Promise<void>;
+  seedDatabase: () => Promise<void>;
+}
+
+export interface NotificationsContextType {
+  pendingNotifications: PendingNotification[];
+  lastTriggeredAlert: string | null;
+  notificationDiagnostics: NotificationDiagnostics;
+  triggerTestNotifications: (delaySeconds?: number) => void;
+  refreshPendingNotifications: () => Promise<void>;
+  refreshNotificationDiagnostics: () => Promise<void>;
+  requestNotificationPermission: () => Promise<boolean>;
+  runRealAlarmTest: (delaySeconds?: number) => Promise<RealAlarmTestResult>;
+  resyncAllNotifications: () => Promise<void>;
+  cancelNotification: (id: string) => Promise<void>;
+  clearAllNotifications: () => Promise<void>;
+}
 
 interface AppContextType {
   contacts: ContactWithDetails[];
@@ -143,6 +239,12 @@ interface AppContextType {
   clearAllNotifications: () => Promise<void>;
 }
 
+const PreferencesContext = createContext<PreferencesContextType | undefined>(undefined);
+const NavigationActionsContext = createContext<NavigationActionsContextType | undefined>(undefined);
+const ScreenNavigationContext = createContext<ScreenNavigationContextType | undefined>(undefined);
+const SelectedContactIdContext = createContext<string | null | undefined>(undefined);
+const ContactsContext = createContext<ContactsContextType | undefined>(undefined);
+const NotificationsContext = createContext<NotificationsContextType | undefined>(undefined);
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
@@ -174,6 +276,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   isMockActiveRef.current = isMockActive;
   const contactsRef = useRef(contacts);
   contactsRef.current = contacts;
+  const selectedContactIdRef = useRef(selectedContactId);
+  selectedContactIdRef.current = selectedContactId;
+  const languageRef = useRef(language);
+  languageRef.current = language;
+  const isDevModeRef = useRef(isDevMode);
+  isDevModeRef.current = isDevMode;
   const lastLoadedDateRef = useRef<string | null>(null);
   const dbErrorRef = useRef<string | null>(dbError);
   dbErrorRef.current = dbError;
@@ -187,6 +295,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       const targetDate = systemDateRef.current;
       const list = await getAllContactsSortedByUpcoming(parseLocalDate(targetDate));
       if (id === requestId.current) {
+        contactsRef.current = list;
         setContacts(list);
         dbErrorRef.current = null;
         setDbError(null);
@@ -208,7 +317,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const refreshPendingNotifications = useCallback(async () => {
     const list = await notificationService.getAllPendingNotifications();
-    setPendingNotifications([...list]);
+    setPendingNotifications((prev) => {
+      if (prev.length === 0 && list.length === 0) return prev;
+      return [...list];
+    });
   }, []);
 
   const refreshNotificationDiagnostics = useCallback(async () => {
@@ -217,13 +329,24 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         getPermissionsAsync().catch(() => ({ status: 'denied', granted: false })),
         getSystemDiagnosticsAsync().catch(() => null),
       ]);
-      setNotificationDiagnostics({
+      const next: NotificationDiagnostics = {
         engineName: getNotificationEngineName(),
         permissionStatus: nativeDiag
           ? (nativeDiag.notificationsEnabled ? 'granted' : 'denied')
           : (perm?.status || 'denied'),
         lastError: getLastNativeError(),
         native: nativeDiag,
+      };
+      setNotificationDiagnostics((prev) => {
+        if (
+          prev.engineName === next.engineName &&
+          prev.permissionStatus === next.permissionStatus &&
+          prev.lastError === next.lastError &&
+          areNativeDiagnosticsEqual(prev.native, next.native)
+        ) {
+          return prev;
+        }
+        return next;
       });
     } catch {}
   }, []);
@@ -267,10 +390,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       }
       const savedLang = await getAppSetting('language');
       if (savedLang === 'tr' || savedLang === 'en') {
+        languageRef.current = savedLang;
         setLanguageState(savedLang);
       }
       const savedDevMode = await getAppSetting('dev_mode_enabled');
       if (savedDevMode === '1') {
+        isDevModeRef.current = true;
         setIsDevMode(true);
       }
       const initialContacts = await fetchAndSetContacts();
@@ -338,15 +463,16 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     return () => subscription.remove();
   }, [fetchAndSetContacts, refreshPendingNotifications, refreshNotificationDiagnostics, retryLoad]);
 
-  const handleSetThemeMode = (mode: ThemeMode) => {
+  const handleSetThemeMode = useCallback((mode: ThemeMode) => {
     setThemeMode(mode);
     setAppSetting('themeMode', mode).catch(() => {});
-  };
+  }, []);
 
-  const handleSetLanguage = async (lang: Language) => {
+  const handleSetLanguage = useCallback(async (lang: Language) => {
+    languageRef.current = lang;
     setLanguageState(lang);
     await setAppSetting('language', lang);
-  };
+  }, []);
 
   const t = useCallback(
     (key: TranslationKey, params?: Record<string, string | number>) => {
@@ -355,12 +481,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     [language]
   );
 
-  const toggleDevMode = async (): Promise<boolean> => {
-    const next = !isDevMode;
+  const toggleDevMode = useCallback(async (): Promise<boolean> => {
+    const next = !isDevModeRef.current;
+    isDevModeRef.current = next;
     setIsDevMode(next);
     await setAppSetting('dev_mode_enabled', next ? '1' : '0');
     return next;
-  };
+  }, []);
 
   useEffect(() => {
     if (isReady && lastLoadedDateRef.current !== systemDate) {
@@ -372,205 +499,267 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     refreshPendingNotifications();
   }, [refreshPendingNotifications]);
 
-  const selectedContact = contacts.find((c) => c.id === selectedContactId) || null;
-
-  const selectContact = (contactId: string | null) => {
+  const selectContact = useCallback((contactId: string | null) => {
+    selectedContactIdRef.current = contactId;
     setSelectedContactId(contactId);
-  };
+  }, []);
 
-  const navigateTo = (screen: ScreenType, contactId?: string) => {
-    if (contactId !== undefined) setSelectedContactId(contactId);
+  const navigateTo = useCallback((screen: ScreenType, contactId?: string) => {
+    if (contactId !== undefined) {
+      selectedContactIdRef.current = contactId;
+      setSelectedContactId(contactId);
+    }
     setActiveScreen(screen);
-  };
+  }, []);
 
-  const setGiftStatus = async (contactId: string, status: GiftStatus) => {
-    setContacts((prev) => prev.map((c) => (c.id === contactId ? { ...c, gift_status: status } : c)));
-    try {
-      await updateGiftStatus(contactId, status);
+  const setGiftStatus = useCallback(
+    async (contactId: string, status: GiftStatus) => {
+      setContacts((prev) => {
+        const next = prev.map((c) => (c.id === contactId ? { ...c, gift_status: status } : c));
+        contactsRef.current = next;
+        return next;
+      });
       try {
-        const freshContact =
-          (await getContactById(contactId, parseLocalDate(systemDateRef.current))) ||
-          contacts.find((c) => c.id === contactId);
-        const updatedContact = freshContact
-          ? { ...freshContact, gift_status: status }
-          : undefined;
-        await onGiftStatusChanged(contactId, status, updatedContact);
+        await updateGiftStatus(contactId, status);
+        try {
+          const freshContact =
+            (await getContactById(contactId, parseLocalDate(systemDateRef.current))) ||
+            contactsRef.current.find((c) => c.id === contactId);
+          const updatedContact = freshContact
+            ? { ...freshContact, gift_status: status }
+            : undefined;
+          await onGiftStatusChanged(contactId, status, updatedContact);
+          await refreshPendingNotifications();
+          await refreshNotificationDiagnostics();
+        } catch (notifErr) {
+          console.warn('Hediye durumu sonrası bildirim güncellenirken uyarı:', notifErr);
+          await refreshNotificationDiagnostics();
+        }
+      } catch (e) {
+        setDbError(e instanceof Error ? e.message : String(e));
+        await reload();
+      }
+    },
+    [refreshPendingNotifications, refreshNotificationDiagnostics, reload]
+  );
+
+  const cycleGiftStatus = useCallback(
+    async (contactId: string) => {
+      const current = contactsRef.current.find((c) => c.id === contactId);
+      if (!current) return;
+      const next = GIFT_ORDER[(GIFT_ORDER.indexOf(current.gift_status) + 1) % GIFT_ORDER.length];
+      await setGiftStatus(contactId, next);
+    },
+    [setGiftStatus]
+  );
+
+  const addContact = useCallback(
+    async (input: CreateContactInput) => {
+      const created = await createContact(input);
+      try {
+        await scheduleContactNotifications(created, {
+          triggerImmediateIfTodayPassed: true,
+        });
         await refreshPendingNotifications();
         await refreshNotificationDiagnostics();
-      } catch (notifErr) {
-        console.warn('Hediye durumu sonrası bildirim güncellenirken uyarı:', notifErr);
+      } catch (err) {
+        console.warn('Bildirim planlanırken uyarı:', err);
         await refreshNotificationDiagnostics();
       }
-    } catch (e) {
-      setDbError(e instanceof Error ? e.message : String(e));
       await reload();
-    }
-  };
+    },
+    [refreshPendingNotifications, refreshNotificationDiagnostics, reload]
+  );
 
-  const cycleGiftStatus = async (contactId: string) => {
-    const current = contacts.find((c) => c.id === contactId);
-    if (!current) return;
-    const next = GIFT_ORDER[(GIFT_ORDER.indexOf(current.gift_status) + 1) % GIFT_ORDER.length];
-    await setGiftStatus(contactId, next);
-  };
-
-  const addContact = async (input: CreateContactInput) => {
-    const created = await createContact(input);
-    try {
-      await scheduleContactNotifications(created, {
-        triggerImmediateIfTodayPassed: true,
-      });
-      await refreshPendingNotifications();
-      await refreshNotificationDiagnostics();
-    } catch (err) {
-      console.warn('Bildirim planlanırken uyarı:', err);
-      await refreshNotificationDiagnostics();
-    }
-    await reload();
-  };
-
-  const updateContactFull = async (contactId: string, data: UpdateContactInput) => {
-    const updated = await updateContact(contactId, data);
-    try {
-      await scheduleContactNotifications(updated, {
-        triggerImmediateIfTodayPassed: true,
-      });
-      await refreshPendingNotifications();
-      await refreshNotificationDiagnostics();
-    } catch (err) {
-      console.warn('Bildirim güncellenirken uyarı:', err);
-      await refreshNotificationDiagnostics();
-    }
-    await reload();
-  };
-
-  const deleteContact = async (contactId: string) => {
-    await dbDeleteContact(contactId);
-    try {
-      await cancelContactNotifications(contactId);
-      await refreshPendingNotifications();
-      await refreshNotificationDiagnostics();
-    } catch (err) {
-      console.warn('Bildirim iptal edilirken uyarı:', err);
-    }
-    if (selectedContactId === contactId) {
-      setSelectedContactId(null);
-      setActiveScreen('dashboard');
-    }
-    await reload();
-  };
-
-  const updateContactSizes = async (contactId: string, clothing: string, shoes: string) => {
-    await updateContact(contactId, {
-      clothing_size: clothing.trim() || null,
-      shoe_size: shoes.trim() || null,
-    });
-    await reload();
-  };
-
-  const addTag = async (contactId: string, type: GiftTagType, title: string, url?: string | null) => {
-    const clean = title.trim();
-    if (!clean) return;
-    const contact = contacts.find((c) => c.id === contactId);
-    if (contact?.gift_tags.some((t) => t.type === type && t.title.toLowerCase() === clean.toLowerCase())) return;
-    await addGiftTag(contactId, { type, title: clean, url: url || null });
-    await reload();
-  };
-
-  const removeTag = async (tagId: string) => {
-    setContacts((prev) =>
-      prev.map((c) => ({ ...c, gift_tags: c.gift_tags.filter((t) => t.id !== tagId) }))
-    );
-    try {
-      await removeGiftTag(tagId);
-    } catch (e) {
-      setDbError(e instanceof Error ? e.message : String(e));
+  const updateContactFull = useCallback(
+    async (contactId: string, data: UpdateContactInput) => {
+      const updated = await updateContact(contactId, data);
+      try {
+        await scheduleContactNotifications(updated, {
+          triggerImmediateIfTodayPassed: true,
+        });
+        await refreshPendingNotifications();
+        await refreshNotificationDiagnostics();
+      } catch (err) {
+        console.warn('Bildirim güncellenirken uyarı:', err);
+        await refreshNotificationDiagnostics();
+      }
       await reload();
-    }
-  };
+    },
+    [refreshPendingNotifications, refreshNotificationDiagnostics, reload]
+  );
 
-  const addGiftHistoryItem = async (
-    contactId: string,
-    year: number,
-    title: string,
-    price?: number | null,
-    notes?: string | null
-  ) => {
-    await addGiftHistory(contactId, { year, title, price, notes });
-    await reload();
-  };
+  const deleteContact = useCallback(
+    async (contactId: string) => {
+      await dbDeleteContact(contactId);
+      try {
+        await cancelContactNotifications(contactId);
+        await refreshPendingNotifications();
+        await refreshNotificationDiagnostics();
+      } catch (err) {
+        console.warn('Bildirim iptal edilirken uyarı:', err);
+      }
+      if (selectedContactIdRef.current === contactId) {
+        selectedContactIdRef.current = null;
+        setSelectedContactId(null);
+        setActiveScreen('dashboard');
+      }
+      await reload();
+    },
+    [refreshPendingNotifications, refreshNotificationDiagnostics, reload]
+  );
 
-  const deleteGiftHistoryItem = async (id: string) => {
-    await deleteGiftHistory(id);
-    await reload();
-  };
+  const updateContactSizes = useCallback(
+    async (contactId: string, clothing: string, shoes: string) => {
+      await updateContact(contactId, {
+        clothing_size: clothing.trim() || null,
+        shoe_size: shoes.trim() || null,
+      });
+      await reload();
+    },
+    [reload]
+  );
 
-  const exportDataJSON = async () => {
+  const addTag = useCallback(
+    async (contactId: string, type: GiftTagType, title: string, url?: string | null) => {
+      const clean = title.trim();
+      if (!clean) return;
+      const contact = contactsRef.current.find((c) => c.id === contactId);
+      if (contact?.gift_tags.some((tag) => tag.type === type && tag.title.toLowerCase() === clean.toLowerCase())) return;
+      await addGiftTag(contactId, { type, title: clean, url: url || null });
+      await reload();
+    },
+    [reload]
+  );
+
+  const removeTag = useCallback(
+    async (tagId: string) => {
+      setContacts((prev) => {
+        const next = prev.map((c) => ({ ...c, gift_tags: c.gift_tags.filter((tag) => tag.id !== tagId) }));
+        contactsRef.current = next;
+        return next;
+      });
+      try {
+        await removeGiftTag(tagId);
+      } catch (e) {
+        setDbError(e instanceof Error ? e.message : String(e));
+        await reload();
+      }
+    },
+    [reload]
+  );
+
+  const addGiftHistoryItem = useCallback(
+    async (
+      contactId: string,
+      year: number,
+      title: string,
+      price?: number | null,
+      notes?: string | null
+    ) => {
+      await addGiftHistory(contactId, { year, title, price, notes });
+      await reload();
+    },
+    [reload]
+  );
+
+  const deleteGiftHistoryItem = useCallback(
+    async (id: string) => {
+      await deleteGiftHistory(id);
+      await reload();
+    },
+    [reload]
+  );
+
+  const exportDataJSON = useCallback(async () => {
     return await exportFullDatabaseJSON();
-  };
+  }, []);
 
-  const importDataJSON = async (json: string) => {
-    const result = await importFullDatabaseJSON(json);
-    await reloadAndSyncNotifications();
-    return result;
-  };
+  const importDataJSON = useCallback(
+    async (json: string) => {
+      const result = await importFullDatabaseJSON(json);
+      await reloadAndSyncNotifications();
+      return result;
+    },
+    [reloadAndSyncNotifications]
+  );
 
-  const importCalendarContacts = async (
-    candidates: Parameters<typeof batchImportCalendarCandidates>[0]
-  ) => {
-    const result = await batchImportCalendarCandidates(candidates);
-    await reloadAndSyncNotifications();
-    return result;
-  };
+  const importCalendarContacts = useCallback(
+    async (candidates: Parameters<typeof batchImportCalendarCandidates>[0]) => {
+      const result = await batchImportCalendarCandidates(candidates);
+      await reloadAndSyncNotifications();
+      return result;
+    },
+    [reloadAndSyncNotifications]
+  );
 
   // --- Mock date ---
-  const triggerMockDateAlerts = (targetDateStr: string) => {
-    notificationService.triggerNotificationsForDate(
-      contacts,
-      targetDateStr,
-      (triggered) => {
-        setLastTriggeredAlert(`İletildi: "${triggered.title}" — ${triggered.body}`);
-        refreshPendingNotifications().catch(() => {});
-      }
-    );
-    refreshPendingNotifications().catch(() => {});
-  };
+  const triggerMockDateAlerts = useCallback(
+    (targetDateStr: string) => {
+      notificationService.triggerNotificationsForDate(
+        contactsRef.current,
+        targetDateStr,
+        (triggered) => {
+          setLastTriggeredAlert(`İletildi: "${triggered.title}" — ${triggered.body}`);
+          refreshPendingNotifications().catch(() => {});
+        }
+      );
+      refreshPendingNotifications().catch(() => {});
+    },
+    [refreshPendingNotifications]
+  );
 
-  const setMockDate = (newDate: string) => {
-    setSystemDateState(newDate);
-    setIsMockActive(true);
-    triggerMockDateAlerts(newDate);
-  };
-  const resetMockDate = () => {
-    setSystemDateState(getRealTodayDate());
+  const setMockDate = useCallback(
+    (newDate: string) => {
+      systemDateRef.current = newDate;
+      setSystemDateState(newDate);
+      isMockActiveRef.current = true;
+      setIsMockActive(true);
+      triggerMockDateAlerts(newDate);
+    },
+    [triggerMockDateAlerts]
+  );
+
+  const resetMockDate = useCallback(() => {
+    const today = getRealTodayDate();
+    systemDateRef.current = today;
+    setSystemDateState(today);
+    isMockActiveRef.current = false;
     setIsMockActive(false);
-  };
-  const shiftDate = (days: number) => {
-    const nextDate = shiftDateByDays(systemDate, days);
-    setSystemDateState(nextDate);
-    setIsMockActive(true);
-    triggerMockDateAlerts(nextDate);
-  };
+  }, []);
+
+  const shiftDate = useCallback(
+    (days: number) => {
+      const nextDate = shiftDateByDays(systemDateRef.current, days);
+      systemDateRef.current = nextDate;
+      setSystemDateState(nextDate);
+      isMockActiveRef.current = true;
+      setIsMockActive(true);
+      triggerMockDateAlerts(nextDate);
+    },
+    [triggerMockDateAlerts]
+  );
 
   // --- Veritabanı müdahalesi ---
-  const resetDatabase = async () => {
+  const resetDatabase = useCallback(async () => {
     await clearAllData();
     await notificationService.clearAllNotifications();
+    selectedContactIdRef.current = null;
     setSelectedContactId(null);
     setPendingNotifications([]);
     setLastTriggeredAlert('Veritabanı sıfırlandı. Tüm kayıtlar silindi.');
     await reload();
     await refreshNotificationDiagnostics();
-  };
+  }, [reload, refreshNotificationDiagnostics]);
 
-  const seedDatabase = async () => {
+  const seedDatabase = useCallback(async () => {
     await seedDummyData();
     setLastTriggeredAlert('Dummy veri (Seed Data) SQLite\'a yüklendi.');
     await reloadAndSyncNotifications();
-  };
+  }, [reloadAndSyncNotifications]);
 
   // --- Bildirimler ---
-  const requestNotificationPermission = async (): Promise<boolean> => {
+  const requestNotificationPermission = useCallback(async (): Promise<boolean> => {
     const granted = await requestNotificationPermissions();
     if (granted) {
       await syncAllContactsNotifications(contactsRef.current).catch(() => {});
@@ -578,110 +767,262 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
     await refreshNotificationDiagnostics();
     return granted;
-  };
+  }, [refreshPendingNotifications, refreshNotificationDiagnostics]);
 
-  const runRealAlarmTest = async (delaySeconds: number = 15): Promise<RealAlarmTestResult> => {
-    const res = await scheduleRealAlarmTest(delaySeconds, language);
-    if (res.ok && res.triggerDate) {
-      const timeStr = res.triggerDate.toLocaleTimeString(
-        language === 'en' ? 'en-US' : 'tr-TR',
-        { hour: '2-digit', minute: '2-digit', second: '2-digit' }
-      );
-      setLastTriggeredAlert(
-        language === 'en'
-          ? `Real OS alarm set for ${timeStr} (${delaySeconds}s). You can swipe away the app now.`
-          : `Gerçek sistem alarmı ${timeStr} (${delaySeconds} sn sonrası) için kuruldu. Uygulamayı kapatıp bekleyebilirsiniz.`
-      );
-    } else if (res.error) {
-      setLastTriggeredAlert(`Hata: ${res.error}`);
-    }
-    await refreshPendingNotifications();
-    await refreshNotificationDiagnostics();
-    return res;
-  };
+  const runRealAlarmTest = useCallback(
+    async (delaySeconds: number = 15): Promise<RealAlarmTestResult> => {
+      const lang = languageRef.current;
+      const res = await scheduleRealAlarmTest(delaySeconds, lang);
+      if (res.ok && res.triggerDate) {
+        const timeStr = res.triggerDate.toLocaleTimeString(
+          lang === 'en' ? 'en-US' : 'tr-TR',
+          { hour: '2-digit', minute: '2-digit', second: '2-digit' }
+        );
+        setLastTriggeredAlert(
+          lang === 'en'
+            ? `Real OS alarm set for ${timeStr} (${delaySeconds}s). You can swipe away the app now.`
+            : `Gerçek sistem alarmı ${timeStr} (${delaySeconds} sn sonrası) için kuruldu. Uygulamayı kapatıp bekleyebilirsiniz.`
+        );
+      } else if (res.error) {
+        setLastTriggeredAlert(`Hata: ${res.error}`);
+      }
+      await refreshPendingNotifications();
+      await refreshNotificationDiagnostics();
+      return res;
+    },
+    [refreshPendingNotifications, refreshNotificationDiagnostics]
+  );
 
-  const resyncAllNotifications = async (): Promise<void> => {
+  const resyncAllNotifications = useCallback(async (): Promise<void> => {
     await reloadAndSyncNotifications();
-  };
+  }, [reloadAndSyncNotifications]);
 
-  const triggerTestNotifications = (delaySeconds: number = 5) => {
-    setLastTriggeredAlert(`Bildirimler ${delaySeconds} saniye sonraya kuruldu. Sayaç başladı.`);
-    notificationService.scheduleAllForTest(contacts, delaySeconds, (triggered) => {
-      setLastTriggeredAlert(`İletildi: "${triggered.title}" — ${triggered.body}`);
+  const triggerTestNotifications = useCallback(
+    (delaySeconds: number = 5) => {
+      setLastTriggeredAlert(`Bildirimler ${delaySeconds} saniye sonraya kuruldu. Sayaç başladı.`);
+      notificationService.scheduleAllForTest(contactsRef.current, delaySeconds, (triggered) => {
+        setLastTriggeredAlert(`İletildi: "${triggered.title}" — ${triggered.body}`);
+        refreshPendingNotifications();
+      });
       refreshPendingNotifications();
-    });
-    refreshPendingNotifications();
-  };
+    },
+    [refreshPendingNotifications]
+  );
 
-  const cancelNotification = async (id: string) => {
-    await notificationService.cancelNotification(id);
-    await refreshPendingNotifications();
-    await refreshNotificationDiagnostics();
-  };
+  const cancelNotification = useCallback(
+    async (id: string) => {
+      await notificationService.cancelNotification(id);
+      await refreshPendingNotifications();
+      await refreshNotificationDiagnostics();
+    },
+    [refreshPendingNotifications, refreshNotificationDiagnostics]
+  );
 
-  const clearAllNotifications = async () => {
+  const clearAllNotifications = useCallback(async () => {
     await notificationService.clearAllNotifications();
     await refreshPendingNotifications();
     await refreshNotificationDiagnostics();
     setLastTriggeredAlert('Tüm bildirimler iptal edildi ve liste temizlendi.');
-  };
+  }, [refreshPendingNotifications, refreshNotificationDiagnostics]);
+
+  const preferencesValue = useMemo<PreferencesContextType>(
+    () => ({
+      themeMode,
+      colors: getThemeColors(themeMode),
+      language,
+      isDevMode,
+      t,
+      setThemeMode: handleSetThemeMode,
+      setLanguage: handleSetLanguage,
+      toggleDevMode,
+    }),
+    [themeMode, language, isDevMode, t, handleSetThemeMode, handleSetLanguage, toggleDevMode]
+  );
+
+  const navigationActionsValue = useMemo<NavigationActionsContextType>(
+    () => ({
+      navigateTo,
+      selectContact,
+    }),
+    [navigateTo, selectContact]
+  );
+
+  const screenNavigationValue = useMemo<ScreenNavigationContextType>(
+    () => ({
+      activeScreen,
+      selectedContactId,
+      navigateTo,
+      selectContact,
+    }),
+    [activeScreen, selectedContactId, navigateTo, selectContact]
+  );
+
+  const contactsValue = useMemo<ContactsContextType>(
+    () => ({
+      contacts,
+      sortedContacts: contacts,
+      currentSystemDate: systemDate,
+      isMockActive,
+      isReady,
+      dbError,
+      retryLoad,
+      setGiftStatus,
+      cycleGiftStatus,
+      addContact,
+      updateContactFull,
+      deleteContact,
+      updateContactSizes,
+      addTag,
+      removeTag,
+      addGiftHistoryItem,
+      deleteGiftHistoryItem,
+      exportDataJSON,
+      importDataJSON,
+      importCalendarContacts,
+      setMockDate,
+      resetMockDate,
+      shiftDate,
+      resetDatabase,
+      seedDatabase,
+    }),
+    [
+      contacts,
+      systemDate,
+      isMockActive,
+      isReady,
+      dbError,
+      retryLoad,
+      setGiftStatus,
+      cycleGiftStatus,
+      addContact,
+      updateContactFull,
+      deleteContact,
+      updateContactSizes,
+      addTag,
+      removeTag,
+      addGiftHistoryItem,
+      deleteGiftHistoryItem,
+      exportDataJSON,
+      importDataJSON,
+      importCalendarContacts,
+      setMockDate,
+      resetMockDate,
+      shiftDate,
+      resetDatabase,
+      seedDatabase,
+    ]
+  );
+
+  const notificationsValue = useMemo<NotificationsContextType>(
+    () => ({
+      pendingNotifications,
+      lastTriggeredAlert,
+      notificationDiagnostics,
+      triggerTestNotifications,
+      refreshPendingNotifications,
+      refreshNotificationDiagnostics,
+      requestNotificationPermission,
+      runRealAlarmTest,
+      resyncAllNotifications,
+      cancelNotification,
+      clearAllNotifications,
+    }),
+    [
+      pendingNotifications,
+      lastTriggeredAlert,
+      notificationDiagnostics,
+      triggerTestNotifications,
+      refreshPendingNotifications,
+      refreshNotificationDiagnostics,
+      requestNotificationPermission,
+      runRealAlarmTest,
+      resyncAllNotifications,
+      cancelNotification,
+      clearAllNotifications,
+    ]
+  );
+
+  const selectedContact = useMemo(
+    () => contacts.find((c) => c.id === selectedContactId) || null,
+    [contacts, selectedContactId]
+  );
+
+  const legacyAppValue = useMemo<AppContextType>(
+    () => ({
+      ...contactsValue,
+      ...notificationsValue,
+      ...preferencesValue,
+      ...screenNavigationValue,
+      selectedContact,
+    }),
+    [contactsValue, notificationsValue, preferencesValue, screenNavigationValue, selectedContact]
+  );
 
   return (
-    <AppContext.Provider
-      value={{
-        contacts,
-        sortedContacts: contacts,
-        selectedContact,
-        selectedContactId,
-        activeScreen,
-        currentSystemDate: systemDate,
-        isMockActive,
-        themeMode,
-        language,
-        t,
-        isDevMode,
-        isReady,
-        dbError,
-        retryLoad,
-        pendingNotifications,
-        lastTriggeredAlert,
-        notificationDiagnostics,
-        navigateTo,
-        selectContact,
-        setThemeMode: handleSetThemeMode,
-        setLanguage: handleSetLanguage,
-        setGiftStatus,
-        cycleGiftStatus,
-        addContact,
-        updateContactFull,
-        deleteContact,
-        updateContactSizes,
-        addTag,
-        removeTag,
-        addGiftHistoryItem,
-        deleteGiftHistoryItem,
-        exportDataJSON,
-        importDataJSON,
-        importCalendarContacts,
-        setMockDate,
-        resetMockDate,
-        shiftDate,
-        resetDatabase,
-        seedDatabase,
-        triggerTestNotifications,
-        refreshPendingNotifications,
-        refreshNotificationDiagnostics,
-        requestNotificationPermission,
-        runRealAlarmTest,
-        resyncAllNotifications,
-        cancelNotification,
-        clearAllNotifications,
-        toggleDevMode,
-      }}
-    >
-      {children}
-    </AppContext.Provider>
+    <PreferencesContext.Provider value={preferencesValue}>
+      <NavigationActionsContext.Provider value={navigationActionsValue}>
+        <SelectedContactIdContext.Provider value={selectedContactId}>
+          <ScreenNavigationContext.Provider value={screenNavigationValue}>
+            <ContactsContext.Provider value={contactsValue}>
+              <NotificationsContext.Provider value={notificationsValue}>
+                <AppContext.Provider value={legacyAppValue}>
+                  {children}
+                </AppContext.Provider>
+              </NotificationsContext.Provider>
+            </ContactsContext.Provider>
+          </ScreenNavigationContext.Provider>
+        </SelectedContactIdContext.Provider>
+      </NavigationActionsContext.Provider>
+    </PreferencesContext.Provider>
   );
+};
+
+export const usePreferences = (): PreferencesContextType => {
+  const context = useContext(PreferencesContext);
+  if (!context) {
+    throw new Error('usePreferences must be used within an AppProvider');
+  }
+  return context;
+};
+
+export const useNavigationActions = (): NavigationActionsContextType => {
+  const context = useContext(NavigationActionsContext);
+  if (!context) {
+    throw new Error('useNavigationActions must be used within an AppProvider');
+  }
+  return context;
+};
+
+export const useScreenNavigation = (): ScreenNavigationContextType => {
+  const context = useContext(ScreenNavigationContext);
+  if (!context) {
+    throw new Error('useScreenNavigation must be used within an AppProvider');
+  }
+  return context;
+};
+
+export const useSelectedContactId = (): string | null => {
+  const context = useContext(SelectedContactIdContext);
+  if (context === undefined) {
+    throw new Error('useSelectedContactId must be used within an AppProvider');
+  }
+  return context;
+};
+
+export const useContacts = (): ContactsContextType => {
+  const context = useContext(ContactsContext);
+  if (!context) {
+    throw new Error('useContacts must be used within an AppProvider');
+  }
+  return context;
+};
+
+export const useNotifications = (): NotificationsContextType => {
+  const context = useContext(NotificationsContext);
+  if (!context) {
+    throw new Error('useNotifications must be used within an AppProvider');
+  }
+  return context;
 };
 
 export const useApp = () => {
