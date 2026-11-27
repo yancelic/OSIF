@@ -55,6 +55,10 @@ npm run test:math
 └── app.json              # Expo yapılandırması
 ```
 
+## Uygulama ikonu
+
+İkon, Sorbet & Velvet temasıyla aynı Night Bordeaux zeminini, Frozen Water ve Blush Pop monogramını, Tropical Mint vurgusunu kullanır. `assets/icon.svg` ve `assets/adaptive-icon.svg` düzenlenebilir kaynaklardır; `node scripts/generate-icon.mjs` ile yeniden üretilebilir. Expo için karşılık gelen PNG dosyaları 1024×1024 boyutunda dışa aktarılır. Adaptive foreground şeffaftır ve işaret Android güvenli alanında kalır. İkon değişikliğinin kurulu uygulamaya gelmesi için yeni bir native build gerekir.
+
 ## 📄 Lisans
 
 Bu proje özel olarak geliştirilmiştir.
