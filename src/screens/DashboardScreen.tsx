@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, ScrollView, SectionList, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, SectionList, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { Feather } from '@expo/vector-icons';
@@ -8,12 +8,18 @@ import {
   useNavigationActions,
   usePreferences,
 } from '../context/AppContext';
-import { ContactWithDetails, GiftStatus } from '../types/index';
+import { ContactWithDetails } from '../types/index';
 import { ContactRow, formatEventDate } from '../ui/ContactRow';
 import { FilterTab } from '../ui/FilterTab';
 import { PressableScale } from '../ui/PressableScale';
 import { SoftAura } from '../ui/SoftAura';
 import { getTierLabel } from '../ui/labels';
+import {
+  DashboardFilter,
+  filterDashboardContacts,
+  getDashboardGiftSummary,
+  isGiftTracked,
+} from '../utils/giftHelpers';
 import {
   fonts,
   getCardShadow,
@@ -24,7 +30,7 @@ import {
   type,
 } from '../ui/theme';
 
-type Filter = 'all' | GiftStatus;
+type Filter = DashboardFilter;
 type BucketKey = 'thisWeek' | 'thisMonth' | 'later';
 
 const LIST_FOOTER = <View style={{ height: 112 }} />;
@@ -44,13 +50,10 @@ export const DashboardScreen: React.FC = React.memo(() => {
 
   const [filter, setFilter] = useState<Filter>('all');
 
-  const readyCount = useMemo(
-    () => sortedContacts.filter((c) => c.gift_status === 'ready').length,
+  const summary = useMemo(
+    () => getDashboardGiftSummary(sortedContacts),
     [sortedContacts]
   );
-  const total = sortedContacts.length;
-  const readyPct = total > 0 ? Math.round((readyCount / total) * 100) : 0;
-  const nextUpContact = sortedContacts[0] ?? null;
 
   const selectFilterAll = useCallback(() => setFilter('all'), []);
   const selectFilterNotStarted = useCallback(() => setFilter('not_started'), []);
@@ -67,19 +70,11 @@ export const DashboardScreen: React.FC = React.memo(() => {
     [t, selectFilterAll, selectFilterNotStarted, selectFilterSearching, selectFilterReady]
   );
 
-  const counts = useMemo(() => {
-    const base: Record<Filter, number> = { all: total, not_started: 0, searching: 0, ready: 0 };
-    sortedContacts.forEach((c) => {
-      base[c.gift_status] += 1;
-    });
-    return base;
-  }, [sortedContacts, total]);
-
   const bucketOf = (days: number): BucketKey =>
     days <= 7 ? 'thisWeek' : days <= 30 ? 'thisMonth' : 'later';
 
   const sections = useMemo(() => {
-    const visible = sortedContacts.filter((c) => filter === 'all' || c.gift_status === filter);
+    const visible = filterDashboardContacts(sortedContacts, filter);
     const map = new Map<BucketKey, ContactWithDetails[]>();
     visible.forEach((c) => {
       const k = bucketOf(c.days_until_next_birthday);
@@ -101,17 +96,17 @@ export const DashboardScreen: React.FC = React.memo(() => {
       .map((k) => ({ key: k, title: titles[k], data: map.get(k)! }));
   }, [sortedContacts, filter, t]);
 
-  const progress = useSharedValue(total ? readyCount / total : 0);
+  const progress = useSharedValue(summary.giftTotal > 0 ? summary.readyCount / summary.giftTotal : 0);
   const progressMountedRef = useRef(false);
   useEffect(() => {
-    const target = total ? readyCount / total : 0;
+    const target = summary.giftTotal > 0 ? summary.readyCount / summary.giftTotal : 0;
     if (!progressMountedRef.current) {
       progressMountedRef.current = true;
       progress.value = target;
       return;
     }
     progress.value = withSpring(target, springs.detent);
-  }, [total, readyCount, progress]);
+  }, [summary.giftTotal, summary.readyCount, progress]);
 
   const progressStyle = useAnimatedStyle(() => ({
     transform: [{ scaleX: Math.max(0, Math.min(1, progress.value)) }],
@@ -165,6 +160,8 @@ export const DashboardScreen: React.FC = React.memo(() => {
     [colors]
   );
 
+  const cardShadow = useMemo(() => getCardShadow(colors, themeMode), [colors, themeMode]);
+
   const renderItem = useCallback(
     ({ item }: { item: ContactWithDetails }) => (
       <ContactRow
@@ -174,17 +171,18 @@ export const DashboardScreen: React.FC = React.memo(() => {
         tier={getTierLabel(item.priority_tier, language)}
         daysRemaining={item.days_until_next_birthday}
         giftStatus={item.gift_status}
+        buyGift={isGiftTracked(item)}
+        cardShadow={cardShadow}
         onOpen={handleOpenContact}
         onCycleStatus={handleCycleStatus}
       />
     ),
-    [language, handleOpenContact, handleCycleStatus]
+    [language, cardShadow, handleOpenContact, handleCycleStatus]
   );
 
-  const cardShadow = useMemo(() => getCardShadow(colors, themeMode), [colors, themeMode]);
-
   const headerElement = useMemo(() => {
-    const nextUpDays = nextUpContact?.days_until_next_birthday ?? 0;
+    const { totalContacts, readyCount, giftTotal, readyPct, nextUpGiftContact, counts } = summary;
+    const nextUpDays = nextUpGiftContact?.days_until_next_birthday ?? 0;
     const nextUpDaysLabel =
       nextUpDays === 0
         ? t('today')
@@ -225,7 +223,7 @@ export const DashboardScreen: React.FC = React.memo(() => {
           >
             <Feather name="alert-circle" size={16} color={colors.accent} />
             <Text style={[type.meta, { color: colors.ink, flex: 1 }]}>{dbError}</Text>
-            {total > 0 && (
+            {totalContacts > 0 && (
               <PressableScale
                 inScrollView
                 onPress={handleRetry}
@@ -255,16 +253,16 @@ export const DashboardScreen: React.FC = React.memo(() => {
               <View style={styles.heroNumbersRow}>
                 <Text style={styles.heroBigNum}>{readyCount}</Text>
                 <Text style={styles.heroTotalText}>
-                  / {total} {t('giftsReady')}
+                  / {giftTotal} {t('giftsReady')}
                 </Text>
               </View>
-              {total > 0 && readyCount === total && (
+              {giftTotal > 0 && readyCount === giftTotal && (
                 <Text style={styles.heroCelebration}>{t('allReadyCelebration')}</Text>
               )}
             </View>
 
             <View style={styles.heroPctBadge}>
-              {total > 0 && readyCount === total && (
+              {giftTotal > 0 && readyCount === giftTotal && (
                 <Feather name="check" size={13} color={palette.nightBordeaux} />
               )}
               <Text style={styles.heroPctText}>{readyPct}%</Text>
@@ -275,10 +273,10 @@ export const DashboardScreen: React.FC = React.memo(() => {
             <Animated.View style={[styles.progressFill, progressStyle]} />
           </View>
 
-          {nextUpContact && (
+          {nextUpGiftContact && (
             <PressableScale
               inScrollView
-              onPress={() => handleOpenContact(nextUpContact.id)}
+              onPress={() => handleOpenContact(nextUpGiftContact.id)}
               hapticProfile="light"
               scaleTo={0.98}
               style={styles.nextUpStrip}
@@ -286,7 +284,7 @@ export const DashboardScreen: React.FC = React.memo(() => {
               <View style={styles.nextUpLeft}>
                 <Text style={styles.nextUpLabel}>{t('nextUp')}</Text>
                 <Text style={styles.nextUpName} numberOfLines={1}>
-                  {nextUpContact.name}
+                  {nextUpGiftContact.name}
                 </Text>
               </View>
               <View style={styles.nextUpRight}>
@@ -310,6 +308,7 @@ export const DashboardScreen: React.FC = React.memo(() => {
         {/* Yumuşak Kapsül Filtreler */}
         <ScrollView
           horizontal
+          nestedScrollEnabled
           showsHorizontalScrollIndicator={false}
           style={styles.filters}
           contentContainerStyle={{ paddingRight: space.lg, paddingVertical: 2 }}
@@ -334,20 +333,17 @@ export const DashboardScreen: React.FC = React.memo(() => {
     isMockActive,
     t,
     dbError,
-    total,
+    summary,
     handleRetry,
-    readyCount,
-    readyPct,
     progressStyle,
-    nextUpContact,
     handleOpenContact,
     filters,
-    counts,
     filter,
   ]);
 
   const emptyBtnBg = isDark ? colors.mint : colors.accent;
   const emptyBtnFg = isDark ? colors.onMint : colors.onAccent;
+  const totalContacts = summary.totalContacts;
 
   const emptyElement = useMemo(
     () => (
@@ -365,9 +361,9 @@ export const DashboardScreen: React.FC = React.memo(() => {
           <Feather name="gift" size={24} color={colors.accent} />
         </View>
         <Text style={[type.title, { color: colors.ink, textAlign: 'center', marginTop: space.md }]}>
-          {dbError && total === 0
+          {dbError && totalContacts === 0
             ? t('dbLoadFailedTitle')
-            : total === 0
+            : totalContacts === 0
               ? t('noOneYet')
               : t('noOneInFilter')}
         </Text>
@@ -377,13 +373,13 @@ export const DashboardScreen: React.FC = React.memo(() => {
             { marginTop: space.xs, color: colors.inkMuted, textAlign: 'center' },
           ]}
         >
-          {dbError && total === 0
+          {dbError && totalContacts === 0
             ? t('dbLoadFailedDesc')
-            : total === 0
+            : totalContacts === 0
               ? t('addFromContactsDesc')
               : t('selectAnotherFilter')}
         </Text>
-        {dbError && total === 0 ? (
+        {dbError && totalContacts === 0 ? (
           <PressableScale
             inScrollView
             onPress={handleRetry}
@@ -396,7 +392,7 @@ export const DashboardScreen: React.FC = React.memo(() => {
             </Text>
           </PressableScale>
         ) : (
-          total === 0 && (
+          totalContacts === 0 && (
             <PressableScale
               inScrollView
               onPress={handleGoToContacts}
@@ -412,7 +408,7 @@ export const DashboardScreen: React.FC = React.memo(() => {
         )}
       </View>
     ),
-    [colors, cardShadow, dbError, total, t, handleRetry, handleGoToContacts, emptyBtnBg, emptyBtnFg]
+    [colors, cardShadow, dbError, totalContacts, t, handleRetry, handleGoToContacts, emptyBtnBg, emptyBtnFg]
   );
 
   return (
@@ -431,7 +427,6 @@ export const DashboardScreen: React.FC = React.memo(() => {
         initialNumToRender={10}
         maxToRenderPerBatch={8}
         windowSize={5}
-        removeClippedSubviews={Platform.OS === 'android'}
         renderSectionHeader={renderSectionHeader}
         renderItem={renderItem}
         ListEmptyComponent={emptyElement}

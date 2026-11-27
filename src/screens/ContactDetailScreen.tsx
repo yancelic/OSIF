@@ -65,11 +65,12 @@ const DirectoryRow = React.memo<{
   item: ContactWithDetails;
   colors: ThemeColors;
   themeMode: ThemeMode;
+  cardShadow: ReturnType<typeof getCardShadow>;
   language: Language;
   anniversaryLabel: string;
   specialLabel: string;
   onSelect: (id: string) => void;
-}>(({ item, colors, themeMode, language, anniversaryLabel, specialLabel, onSelect }) => {
+}>(({ item, colors, themeMode, cardShadow, language, anniversaryLabel, specialLabel, onSelect }) => {
   const handlePress = useCallback(() => {
     haptic('light');
     onSelect(item.id);
@@ -79,8 +80,6 @@ const DirectoryRow = React.memo<{
     () => getAvatarTone(item.name, colors, themeMode),
     [item.name, colors, themeMode]
   );
-
-  const cardShadow = useMemo(() => getCardShadow(colors, themeMode), [colors, themeMode]);
 
   return (
     <Pressable
@@ -155,22 +154,23 @@ const ContactsDirectory: React.FC<{ hidden: boolean }> = React.memo(({ hidden })
 
   const keyExtractor = useCallback((item: ContactWithDetails) => item.id, []);
 
+  const cardShadow = useMemo(() => getCardShadow(colors, themeMode), [colors, themeMode]);
+
   const renderItem = useCallback(
     ({ item }: { item: ContactWithDetails }) => (
       <DirectoryRow
         item={item}
         colors={colors}
         themeMode={themeMode}
+        cardShadow={cardShadow}
         language={language}
         anniversaryLabel={anniversaryLabel}
         specialLabel={specialLabel}
         onSelect={selectContact}
       />
     ),
-    [colors, themeMode, language, anniversaryLabel, specialLabel, selectContact]
+    [colors, themeMode, cardShadow, language, anniversaryLabel, specialLabel, selectContact]
   );
-
-  const cardShadow = useMemo(() => getCardShadow(colors, themeMode), [colors, themeMode]);
 
   const emptyElement = useMemo(
     () => (
@@ -299,7 +299,6 @@ const ContactsDirectory: React.FC<{ hidden: boolean }> = React.memo(({ hidden })
             initialNumToRender={12}
             maxToRenderPerBatch={10}
             windowSize={5}
-            removeClippedSubviews={Platform.OS === 'android'}
           />
 
           {/* FAB: Yeni kişi ekle */}
@@ -642,6 +641,14 @@ const ContactDetailView: React.FC<{ contact: ContactWithDetails }> = React.memo(
                         </Text>
                       </View>
                     ) : null}
+                    {!isGiftActive && (
+                      <View style={[styles.metaPill, styles.reminderMetaPill, { backgroundColor: colors.surfaceSoft }]}>
+                        <Feather name="bell" size={11} color={colors.inkMuted} />
+                        <Text style={[styles.metaPillText, { color: colors.inkMuted }]}>
+                          {t('reminderOnlyBadge')}
+                        </Text>
+                      </View>
+                    )}
                   </View>
                 </View>
               </View>
@@ -1555,6 +1562,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: radii.pill,
+  },
+  reminderMetaPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
   metaPillText: {
     fontFamily: fonts.sansSemi,

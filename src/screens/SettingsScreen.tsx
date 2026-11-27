@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Modal,
@@ -30,7 +30,7 @@ import {
   type,
 } from '../ui/theme';
 import { formatShortDateTime, getGiftStatusLabel } from '../ui/labels';
-import { getZodiacName } from '../utils/astrology';
+import { isGiftTracked } from '../utils/giftHelpers';
 import { pinOSIFWidget } from '../widgets/widgetTaskHandler';
 import { CalendarImportModal } from '../ui/CalendarImportModal';
 import { CulturalCatalogModal } from '../ui/CulturalCatalogModal';
@@ -41,15 +41,7 @@ import {
   openXiaomiAutostartSettingsAsync,
 } from '../services/safeNotifications';
 
-const MONTH_NAMES_TR = [
-  'Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz',
-  'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara',
-];
-
-const MONTH_NAMES_EN = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-];
+const DEV_MODE_TAP_TARGET = 7;
 
 export const SettingsScreen: React.FC = React.memo(() => {
   const {
@@ -71,7 +63,6 @@ export const SettingsScreen: React.FC = React.memo(() => {
     pendingNotifications,
     notificationDiagnostics,
     requestNotificationPermission,
-    runRealAlarmTest,
     resyncAllNotifications,
     refreshNotificationDiagnostics,
   } = useNotifications();
@@ -84,8 +75,8 @@ export const SettingsScreen: React.FC = React.memo(() => {
   const [importJsonText, setImportJsonText] = useState('');
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [isAddingWidget, setIsAddingWidget] = useState(false);
-  const [isTestingAlarm, setIsTestingAlarm] = useState(false);
   const [isSyncingAlarms, setIsSyncingAlarms] = useState(false);
+  const [devTapStepsLeft, setDevTapStepsLeft] = useState<number | null>(null);
 
   const nextAlarmLabel = useMemo(() => {
     const nowMs = Date.now();
@@ -107,34 +98,6 @@ export const SettingsScreen: React.FC = React.memo(() => {
     }
   };
 
-  const handleRealAlarmTest = async () => {
-    if (isTestingAlarm) return;
-    setIsTestingAlarm(true);
-    haptic('medium');
-    try {
-      const res = await runRealAlarmTest(15);
-      if (res.ok && res.triggerDate) {
-        const timeStr = res.triggerDate.toLocaleTimeString(
-          language === 'en' ? 'en-US' : 'tr-TR',
-          { hour: '2-digit', minute: '2-digit', second: '2-digit' }
-        );
-        Alert.alert(
-          language === 'en' ? 'Real Alarm Test Set (15s)' : 'Gerçek Alarm Testi Kuruldu (15 sn)',
-          language === 'en'
-            ? `Alarm set for ${timeStr}. You can swipe the app away from Recents now and wait 15 seconds.`
-            : `Alarm ${timeStr} için kuruldu. Şimdi uygulamayı son uygulamalardan tamamen kaydırıp kapatarak 15 saniye bekleyebilirsiniz.`
-        );
-      } else {
-        Alert.alert(
-          language === 'en' ? 'Alarm Test Failed' : 'Alarm Kurulamadı',
-          res.error || (language === 'en' ? 'Unknown error' : 'Bilinmeyen hata')
-        );
-      }
-    } finally {
-      setIsTestingAlarm(false);
-    }
-  };
-
   const handleResyncAlarms = async () => {
     if (isSyncingAlarms) return;
     setIsSyncingAlarms(true);
@@ -153,8 +116,17 @@ export const SettingsScreen: React.FC = React.memo(() => {
     }
   };
 
-  const tapCountRef = React.useRef(0);
-  const lastTapTimeRef = React.useRef(0);
+  const tapCountRef = useRef(0);
+  const lastTapTimeRef = useRef(0);
+  const tapResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (tapResetTimerRef.current) {
+        clearTimeout(tapResetTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleDevTrigger = async () => {
     const now = Date.now();
@@ -164,25 +136,35 @@ export const SettingsScreen: React.FC = React.memo(() => {
     lastTapTimeRef.current = now;
     tapCountRef.current += 1;
 
-    if (tapCountRef.current >= 5) {
+    if (tapResetTimerRef.current) {
+      clearTimeout(tapResetTimerRef.current);
+      tapResetTimerRef.current = null;
+    }
+
+    if (tapCountRef.current >= DEV_MODE_TAP_TARGET) {
       tapCountRef.current = 0;
+      setDevTapStepsLeft(null);
       const next = await toggleDevMode();
       haptic('success');
       Alert.alert(
-        next
-          ? (language === 'en' ? 'Developer Mode Enabled' : 'Geliştirici Modu Açıldı')
-          : (language === 'en' ? 'Developer Mode Disabled' : 'Geliştirici Modu Gizlendi'),
-        next
-          ? (language === 'en'
-              ? 'The "Developer" tab is now visible in the navigation bar.'
-              : 'Geliştirici sekmesi alt menüde görünür hale getirildi.')
-          : (language === 'en'
-              ? 'The "Developer" tab is now hidden.'
-              : 'Geliştirici sekmesi alt menüden gizlendi.')
+        next ? t('devModeUnlockedTitle') : t('devModeHiddenTitle'),
+        next ? t('devModeUnlockedMsg') : t('devModeHiddenMsg')
       );
-    } else if (tapCountRef.current >= 2) {
-      haptic('selection');
+      return;
     }
+
+    const remaining = DEV_MODE_TAP_TARGET - tapCountRef.current;
+    if (tapCountRef.current >= 3) {
+      haptic('selection');
+      setDevTapStepsLeft(remaining);
+    } else {
+      setDevTapStepsLeft(null);
+    }
+
+    tapResetTimerRef.current = setTimeout(() => {
+      tapCountRef.current = 0;
+      setDevTapStepsLeft(null);
+    }, 2500);
   };
 
   const handleAddWidget = async () => {
@@ -217,45 +199,6 @@ export const SettingsScreen: React.FC = React.memo(() => {
       setIsAddingWidget(false);
     }
   };
-
-  // 12 aylık dağılım
-  const { monthDistribution, peakCount } = useMemo(() => {
-    const counts = new Array(12).fill(0);
-    contacts.forEach((c) => {
-      if (c.birth_month >= 1 && c.birth_month <= 12) {
-        counts[c.birth_month - 1] += 1;
-      }
-    });
-    const peak = Math.max(...counts, 0);
-    const max = Math.max(peak, 1);
-    const monthLabels = language === 'en' ? MONTH_NAMES_EN : MONTH_NAMES_TR;
-    return {
-      peakCount: peak,
-      monthDistribution: counts.map((count, index) => ({
-        name: monthLabels[index],
-        count,
-        ratio: count / max,
-      })),
-    };
-  }, [contacts, language]);
-
-  // Burç dağılımı
-  const zodiacDistribution = useMemo(() => {
-    const map = new Map<string, { symbol: string; count: number }>();
-    contacts.forEach((c) => {
-      if (c.zodiac_sign) {
-        const existing = map.get(c.zodiac_sign.name);
-        if (existing) {
-          existing.count += 1;
-        } else {
-          map.set(c.zodiac_sign.name, { symbol: c.zodiac_sign.symbol, count: 1 });
-        }
-      }
-    });
-    return Array.from(map.entries())
-      .map(([name, data]) => ({ name, ...data }))
-      .sort((a, b) => b.count - a.count);
-  }, [contacts]);
 
   // Hızlı Bakış Widget Önizlemesi için en yakın 2 kişi
   const upcomingForWidget = useMemo(() => {
@@ -322,35 +265,14 @@ export const SettingsScreen: React.FC = React.memo(() => {
       <ScrollView
         contentContainerStyle={[styles.content, { paddingBottom: 112 }]}
         showsVerticalScrollIndicator={false}
+        nestedScrollEnabled
       >
         <View style={[styles.eyebrowPill, { backgroundColor: colors.surfaceMint }]}>
           <Text style={[styles.eyebrowPillText, { color: isDark ? colors.mint : colors.ink }]}>
             {t('configurationEyebrow')}
           </Text>
         </View>
-        <PressableScale
-          inScrollView
-          onLongPress={async () => {
-            const next = await toggleDevMode();
-            haptic('success');
-            Alert.alert(
-              next
-                ? (language === 'en' ? 'Developer Mode Enabled' : 'Geliştirici Modu Açıldı')
-                : (language === 'en' ? 'Developer Mode Disabled' : 'Geliştirici Modu Gizlendi'),
-              next
-                ? (language === 'en'
-                    ? 'The "Developer" tab is now visible in the navigation bar.'
-                    : 'Geliştirici sekmesi alt menüde görünür hale getirildi.')
-                : (language === 'en'
-                    ? 'The "Developer" tab is now hidden.'
-                    : 'Geliştirici sekmesi alt menüden gizlendi.')
-            );
-          }}
-          delayLongPress={800}
-          hapticProfile="light"
-        >
-          <Text style={[type.display, { marginTop: space.sm, color: colors.ink }]}>{t('settings')}</Text>
-        </PressableScale>
+        <Text style={[type.display, { marginTop: space.sm, color: colors.ink }]}>{t('settings')}</Text>
 
         {/* 1. Tema & Görünüm */}
         <View style={styles.section}>
@@ -735,26 +657,6 @@ export const SettingsScreen: React.FC = React.memo(() => {
               </View>
             )}
 
-          <PressableScale
-            inScrollView
-            onPress={handleRealAlarmTest}
-            disabled={isTestingAlarm}
-            style={[
-              styles.pillPrimaryBtn,
-              { backgroundColor: primaryBtnBg, marginTop: space.md },
-              cardShadow,
-            ]}
-          >
-            <Feather name="bell" size={16} color={primaryBtnFg} />
-            <Text style={[styles.pillPrimaryBtnText, { color: primaryBtnFg }]}>
-              {isTestingAlarm
-                ? (language === 'en' ? 'Scheduling...' : 'Kuruluyor...')
-                : (language === 'en'
-                    ? '15s Real Alarm Test (Kill Test)'
-                    : '15 Saniye Gerçek Alarm Testi (Kill Testi)')}
-            </Text>
-          </PressableScale>
-
           <Pressable
             onPress={handleResyncAlarms}
             disabled={isSyncingAlarms}
@@ -916,87 +818,7 @@ export const SettingsScreen: React.FC = React.memo(() => {
           </View>
         </View>
 
-        {/* 5. Yıllık Doğum Günü Dağılım Matrisi */}
-        <View style={styles.section}>
-          <Text style={[type.eyebrow, { color: colors.ink }]}>{t('distribution')}</Text>
-          <Text style={[type.meta, { color: colors.inkMuted, marginTop: 4 }]}>
-            {language === 'en' ? 'Density of registered contacts by month' : 'Aylara göre kayıtlı kişi yoğunluğu'}
-          </Text>
-
-          <View
-            style={[
-              styles.distCard,
-              { backgroundColor: colors.surface, borderColor: colors.hairline },
-              cardShadow,
-            ]}
-          >
-            <View style={styles.histogram}>
-              {monthDistribution.map((m) => {
-                const isPeak = peakCount > 0 && m.count === peakCount;
-                const barColor =
-                  m.count === 0
-                    ? 'transparent'
-                    : isPeak
-                      ? colors.mint
-                      : colors.accent;
-
-                return (
-                  <View key={m.name} style={styles.histCol}>
-                    <View style={[styles.histTrack, { backgroundColor: colors.surfaceSoft }]}>
-                      <View
-                        style={[
-                          styles.histBar,
-                          {
-                            height: m.count > 0 ? `${Math.max(16, m.ratio * 100)}%` : '0%',
-                            backgroundColor: barColor,
-                          },
-                        ]}
-                      />
-                    </View>
-                    <Text style={[styles.histLabel, { color: colors.inkFaint }]}>{m.name}</Text>
-                    <Text
-                      style={[
-                        styles.histCount,
-                        {
-                          color:
-                            m.count === 0
-                              ? colors.inkFaint
-                              : isPeak
-                                ? (isDark ? colors.mint : colors.ink)
-                                : colors.accent,
-                        },
-                      ]}
-                    >
-                      {m.count}
-                    </Text>
-                  </View>
-                );
-              })}
-            </View>
-
-            {/* Burç Dağılımı */}
-            {zodiacDistribution.length > 0 && (
-              <View style={[styles.zodiacWrap, { borderTopColor: colors.hairline }]}>
-                <Text style={[type.eyebrow, { color: colors.ink }]}>{t('zodiacDistribution')}</Text>
-                <View style={styles.zodiacGrid}>
-                  {zodiacDistribution.map((z) => (
-                    <View key={z.name} style={[styles.zodiacItem, { backgroundColor: colors.surfaceSoft }]}>
-                      <Text style={[styles.zodiacSymbol, { color: colors.accent }]}>{z.symbol}</Text>
-                      <Text style={[styles.zodiacName, { color: colors.ink }]} numberOfLines={1}>
-                        {getZodiacName(z.name, language)}
-                      </Text>
-                      <Text style={[styles.zodiacCount, { color: colors.inkMuted }]}>
-                        {language === 'en' ? (z.count === 1 ? '1 person' : `${z.count} people`) : `${z.count} kişi`}
-                      </Text>
-                    </View>
-                  ))}
-                </View>
-              </View>
-            )}
-          </View>
-        </View>
-
-        {/* 6. Ana Ekran Widget Rehberi & Canlı Önizleme */}
+        {/* 5. Ana Ekran Widget Rehberi & Canlı Önizleme */}
         <View style={styles.section}>
           <Text style={[type.eyebrow, { color: colors.ink }]}>{t('widgetTitle')}</Text>
 
@@ -1033,8 +855,11 @@ export const SettingsScreen: React.FC = React.memo(() => {
                 const daysText = days === 0
                   ? (language === 'en' ? 'Today!' : 'Bugün!')
                   : `${days} ${language === 'en' ? (days === 1 ? 'day' : 'days') : 'gün'}`;
-                const statusLabel = getGiftStatusLabel(c.gift_status, language);
-                const isReady = c.gift_status === 'ready';
+                const tracked = isGiftTracked(c);
+                const statusLabel = tracked
+                  ? getGiftStatusLabel(c.gift_status, language)
+                  : t('reminderOnlyBadge');
+                const isReady = tracked && c.gift_status === 'ready';
                 const badgeBg =
                   days === 0 || isReady
                     ? colors.mint
@@ -1120,15 +945,20 @@ export const SettingsScreen: React.FC = React.memo(() => {
           </View>
         </View>
 
-        {/* Sürüm & 5-Dokunuş Geliştirici Kısayolu */}
+        {/* Sürüm & 7-Dokunuş Geliştirici Easter Egg */}
         <View style={styles.versionFooter}>
           <PressableScale inScrollView onPress={handleDevTrigger} hitSlop={12} hapticProfile="none">
             <View style={[styles.versionPill, { backgroundColor: colors.surfaceSoft }]}>
               <Text style={[styles.versionText, { color: colors.inkMuted }]}>
-                OSIF v2.0.0{isDevMode ? '  ·  Dev Mode' : ''}
+                OSIF v2.0.0{isDevMode ? '  ·  Dev' : ''}
               </Text>
             </View>
           </PressableScale>
+          {devTapStepsLeft !== null && (
+            <Text style={[styles.devHintText, { color: colors.inkFaint }]}>
+              {t('devModeStepsLeft', { steps: devTapStepsLeft })}
+            </Text>
+          )}
         </View>
       </ScrollView>
 
@@ -1289,7 +1119,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   resyncCard: {
-    marginTop: space.sm + 2,
+    marginTop: space.md,
     borderRadius: radii.lg,
     borderWidth: 1,
     padding: 14,
@@ -1297,52 +1127,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
   },
-  distCard: {
-    marginTop: space.md,
-    borderRadius: radii.lg,
-    borderWidth: 1,
-    padding: space.md,
-  },
-  histogram: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-end',
-    height: 124,
-    paddingTop: space.sm,
-  },
-  histCol: { flex: 1, alignItems: 'center' },
-  histTrack: {
-    height: 72,
-    width: 12,
-    justifyContent: 'flex-end',
-    borderRadius: radii.pill,
-    overflow: 'hidden',
-  },
-  histBar: { width: '100%', borderRadius: radii.pill },
-  histLabel: { fontFamily: fonts.sansMedium, fontSize: 10, marginTop: 6 },
-  histCount: { fontFamily: fonts.sansBold, fontSize: 10, marginTop: 2 },
-  zodiacWrap: {
-    marginTop: space.lg,
-    paddingTop: space.md,
-    borderTopWidth: 1,
-  },
-  zodiacGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: space.sm,
-    marginTop: space.sm + 2,
-  },
-  zodiacItem: {
-    width: '31%',
-    paddingVertical: 10,
-    paddingHorizontal: 6,
-    borderRadius: radii.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  zodiacSymbol: { fontSize: 15 },
-  zodiacName: { fontFamily: fonts.sansSemi, fontSize: 12, marginTop: 2 },
-  zodiacCount: { fontFamily: fonts.sansMedium, fontSize: 11 },
   widgetCard: {
     marginTop: space.md,
     borderRadius: radii.xl,
@@ -1423,6 +1207,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.pill,
   },
   versionText: { fontFamily: fonts.sansMedium, fontSize: 12 },
+  devHintText: { fontFamily: fonts.sansMedium, fontSize: 11, marginTop: 6 },
   modalHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',

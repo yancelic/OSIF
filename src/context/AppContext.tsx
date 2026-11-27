@@ -51,6 +51,7 @@ import {
   OSIFSystemDiagnostics,
 } from '../services/safeNotifications';
 import { getThemeColors, ThemeColors } from '../ui/theme';
+import { isGiftTracked } from '../utils/giftHelpers';
 import { Language, TranslationKey, t as translate } from '../utils/i18n';
 import { refreshAppWidget } from '../widgets/widgetTaskHandler';
 
@@ -393,7 +394,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         languageRef.current = savedLang;
         setLanguageState(savedLang);
       }
-      const savedDevMode = await getAppSetting('dev_mode_enabled');
+      const savedDevMode = await getAppSetting('dev_mode_easter_egg');
       if (savedDevMode === '1') {
         isDevModeRef.current = true;
         setIsDevMode(true);
@@ -485,7 +486,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const next = !isDevModeRef.current;
     isDevModeRef.current = next;
     setIsDevMode(next);
-    await setAppSetting('dev_mode_enabled', next ? '1' : '0');
+    await setAppSetting('dev_mode_easter_egg', next ? '1' : '0');
     return next;
   }, []);
 
@@ -546,7 +547,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const cycleGiftStatus = useCallback(
     async (contactId: string) => {
       const current = contactsRef.current.find((c) => c.id === contactId);
-      if (!current) return;
+      if (!current || !isGiftTracked(current)) return;
       const next = GIFT_ORDER[(GIFT_ORDER.indexOf(current.gift_status) + 1) % GIFT_ORDER.length];
       await setGiftStatus(contactId, next);
     },

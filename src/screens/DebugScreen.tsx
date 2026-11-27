@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import {
   useContacts,
+  useNavigationActions,
   useNotifications,
   usePreferences,
 } from '../context/AppContext';
@@ -51,13 +52,15 @@ export const DebugScreen: React.FC = React.memo(() => {
     clearAllNotifications,
     lastTriggeredAlert,
   } = useNotifications();
-  const { colors, themeMode, language } = usePreferences();
+  const { colors, themeMode, language, toggleDevMode, t } = usePreferences();
+  const { navigateTo } = useNavigationActions();
   const isDark = themeMode === 'dark';
   const cardShadow = useMemo(() => getCardShadow(colors, themeMode), [colors, themeMode]);
 
   const [dateInput, setDateInput] = useState(currentSystemDate);
   const [showPayloads, setShowPayloads] = useState(false);
   const [showAllNotifications, setShowAllNotifications] = useState(false);
+  const [isTestingAlarm, setIsTestingAlarm] = useState(false);
 
   const visibleNotifications = useMemo(
     () =>
@@ -71,17 +74,68 @@ export const DebugScreen: React.FC = React.memo(() => {
     if (dateInput.trim()) setMockDate(dateInput.trim());
   };
 
+  const handleHideDevMode = async () => {
+    haptic('light');
+    navigateTo('settings');
+    await toggleDevMode();
+  };
+
+  const handleRealAlarmTest = async () => {
+    if (isTestingAlarm) return;
+    setIsTestingAlarm(true);
+    haptic('medium');
+    try {
+      const res = await runRealAlarmTest(15);
+      if (res.ok && res.triggerDate) {
+        const timeStr = res.triggerDate.toLocaleTimeString(
+          language === 'en' ? 'en-US' : 'tr-TR',
+          { hour: '2-digit', minute: '2-digit', second: '2-digit' }
+        );
+        Alert.alert(
+          language === 'en' ? 'Real Alarm Test Set (15s)' : 'Gerçek Alarm Testi Kuruldu (15 sn)',
+          language === 'en'
+            ? `Alarm set for ${timeStr}. You can swipe the app away from Recents now and wait 15 seconds.`
+            : `Alarm ${timeStr} için kuruldu. Şimdi uygulamayı son uygulamalardan tamamen kaydırıp kapatarak 15 saniye bekleyebilirsiniz.`
+        );
+      } else {
+        Alert.alert(
+          language === 'en' ? 'Alarm Test Failed' : 'Alarm Kurulamadı',
+          res.error || (language === 'en' ? 'Unknown error' : 'Bilinmeyen hata')
+        );
+      }
+    } finally {
+      setIsTestingAlarm(false);
+    }
+  };
+
+  const primaryBtnBg = isDark ? colors.mint : colors.accent;
+  const primaryBtnFg = isDark ? colors.onMint : colors.onAccent;
+
   return (
     <SafeAreaView style={[styles.screen, { backgroundColor: colors.canvas }]} edges={['top', 'left', 'right']}>
       <SoftAura />
       <ScrollView
         contentContainerStyle={[styles.content, { paddingBottom: 112 }]}
         showsVerticalScrollIndicator={false}
+        nestedScrollEnabled
       >
-        <View style={[styles.eyebrowPill, { backgroundColor: colors.surfaceBlush }]}>
-          <Text style={[styles.eyebrowPillText, { color: colors.accent }]}>
-            {language === 'en' ? 'Developer' : 'Geliştirici'}
-          </Text>
+        <View style={styles.topRow}>
+          <View style={[styles.eyebrowPill, { backgroundColor: colors.surfaceBlush }]}>
+            <Text style={[styles.eyebrowPillText, { color: colors.accent }]}>
+              {language === 'en' ? 'Developer' : 'Geliştirici'}
+            </Text>
+          </View>
+          <PressableScale
+            inScrollView
+            onPress={handleHideDevMode}
+            hapticProfile="none"
+            style={[styles.hideDevPill, { backgroundColor: colors.surfaceSoft }]}
+          >
+            <Feather name="eye-off" size={13} color={colors.inkMuted} />
+            <Text style={[styles.hideDevPillText, { color: colors.inkMuted }]}>
+              {t('hideDevMode')}
+            </Text>
+          </PressableScale>
         </View>
         <Text style={[type.display, { marginTop: space.sm, color: colors.ink }]}>
           {language === 'en' ? 'Test\nCenter' : 'Test\nmerkezi'}
@@ -170,13 +224,25 @@ export const DebugScreen: React.FC = React.memo(() => {
             ) : null}
           </View>
 
-          <Action
-            label={language === 'en' ? 'Schedule 15s REAL OS alarm (Kill Test)' : '15 sn Gerçek Alarm Testi (Kill Testi)'}
-            onPress={() => {
-              runRealAlarmTest(15);
-            }}
-            colors={colors}
-          />
+          <PressableScale
+            inScrollView
+            onPress={handleRealAlarmTest}
+            disabled={isTestingAlarm}
+            style={[
+              styles.pillPrimaryBtn,
+              { backgroundColor: primaryBtnBg, marginBottom: space.xs },
+              cardShadow,
+            ]}
+          >
+            <Feather name="bell" size={16} color={primaryBtnFg} />
+            <Text style={[styles.pillPrimaryBtnText, { color: primaryBtnFg }]}>
+              {isTestingAlarm
+                ? (language === 'en' ? 'Scheduling...' : 'Kuruluyor...')
+                : (language === 'en'
+                    ? '15s Real Alarm Test (Kill Test)'
+                    : '15 Saniye Gerçek Alarm Testi (Kill Testi)')}
+            </Text>
+          </PressableScale>
           <Action
             label={language === 'en' ? 'Resync all birthday alarms' : 'Tüm alarmları yeniden senkronize et'}
             onPress={() => {
@@ -459,6 +525,12 @@ const Inline: React.FC<{ label: string; onPress: () => void; colors: ThemeColors
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: { paddingHorizontal: space.lg, paddingTop: space.md },
+  topRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space.sm,
+  },
   eyebrowPill: {
     alignSelf: 'flex-start',
     paddingHorizontal: 12,
@@ -468,6 +540,33 @@ const styles = StyleSheet.create({
   eyebrowPillText: {
     fontFamily: fonts.sansSemi,
     fontSize: 12,
+  },
+  hideDevPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: radii.pill,
+  },
+  hideDevPillText: {
+    fontFamily: fonts.sansSemi,
+    fontSize: 12,
+  },
+  pillPrimaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: space.sm,
+    paddingHorizontal: space.lg,
+    paddingVertical: 14,
+    borderRadius: radii.pill,
+  },
+  pillPrimaryBtnText: {
+    fontFamily: fonts.sansSemi,
+    fontSize: 14,
+    flexShrink: 1,
+    textAlign: 'center',
   },
   sectionCard: {
     marginTop: space.md + 2,

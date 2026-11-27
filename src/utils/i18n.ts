@@ -5,6 +5,7 @@ export const translations = {
     // Navigasyon sekmeleri
     tabUpcoming: 'Yaklaşanlar',
     tabContacts: 'Kişiler',
+    tabStats: 'İstatistik',
     tabSettings: 'Ayarlar',
     tabDeveloper: 'Geliştirici',
 
@@ -161,11 +162,36 @@ export const translations = {
     customActive: 'Özel Aktif',
     defaultRules: 'Varsayılan Kurallar',
     selectNotificationDays: 'Bildirim almak istediğiniz günleri seçin:',
+
+    // İstatistik Ekranı & Hatırlatıcı Rozeti
+    statsEyebrow: 'Özet & Dağılım',
+    statsTitle: 'İstatistikler',
+    statsTotalContacts: 'Kayıtlı kişi',
+    statsGiftTracked: 'Hediye takibi',
+    statsReminderOnly: 'Hatırlatıcı',
+    statsMonthlySub: 'Aylara göre kayıtlı özel gün yoğunluğu',
+    statsZodiacSub: 'Doğum günlerine göre burç dağılımı',
+    statsBusiestMonth: 'En yoğun: {month}',
+    statsTopZodiac: 'En çok: {sign}',
+    statsGiftBreakdown: 'Hediye Hazırlık Durumu',
+    statsGiftBreakdownSub: 'Yalnızca hediye alınacak olarak işaretlenenler',
+    statsNoGiftTracked: 'Hediye takibi açık kişi bulunmuyor.',
+    statsNoBirthdays: 'Henüz doğum günü kaydı yok.',
+    reminderOnlyBadge: 'Hatırlatıcı',
+
+    // Geliştirici Modu
+    devModeUnlockedTitle: 'Geliştirici Modu Açıldı',
+    devModeUnlockedMsg: 'Geliştirici sekmesi alt menüde görünür hale getirildi.',
+    devModeHiddenTitle: 'Geliştirici Modu Gizlendi',
+    devModeHiddenMsg: 'Geliştirici sekmesi alt menüden gizlendi.',
+    devModeStepsLeft: 'Geliştirici moduna {steps} adım kaldı',
+    hideDevMode: 'Geliştirici Modunu Gizle',
   },
   en: {
     // Navigasyon sekmeleri
     tabUpcoming: 'Upcoming',
     tabContacts: 'Contacts',
+    tabStats: 'Stats',
     tabSettings: 'Settings',
     tabDeveloper: 'Developer',
 
@@ -322,6 +348,30 @@ export const translations = {
     customActive: 'Custom Active',
     defaultRules: 'Default Rules',
     selectNotificationDays: 'Select notification days:',
+
+    // Stats Screen & Reminder Badge
+    statsEyebrow: 'Insights & Trends',
+    statsTitle: 'Insights',
+    statsTotalContacts: 'Contacts',
+    statsGiftTracked: 'Gift tracked',
+    statsReminderOnly: 'Reminder only',
+    statsMonthlySub: 'Density of registered days by month',
+    statsZodiacSub: 'Zodiac distribution by birthdays',
+    statsBusiestMonth: 'Busiest: {month}',
+    statsTopZodiac: 'Top: {sign}',
+    statsGiftBreakdown: 'Gift Readiness',
+    statsGiftBreakdownSub: 'Only contacts marked for a gift',
+    statsNoGiftTracked: 'No contacts with gift tracking enabled.',
+    statsNoBirthdays: 'No birthdays registered yet.',
+    reminderOnlyBadge: 'Reminder',
+
+    // Developer Mode
+    devModeUnlockedTitle: 'Developer Mode Unlocked',
+    devModeUnlockedMsg: 'The Developer tab is now visible in the navigation bar.',
+    devModeHiddenTitle: 'Developer Mode Hidden',
+    devModeHiddenMsg: 'The Developer tab is now hidden from navigation.',
+    devModeStepsLeft: '{steps} more taps to unlock Developer mode',
+    hideDevMode: 'Hide Developer Mode',
   },
 } as const;
 

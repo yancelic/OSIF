@@ -1,5 +1,6 @@
-import React, { useCallback } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useMemo } from 'react';
+import { Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import { Feather } from '@expo/vector-icons';
 import { GiftStatusSwitch } from './GiftStatusSwitch';
 import { fonts, getCardShadow, radii, space } from './theme';
 import { GiftStatus } from '../types/index';
@@ -33,11 +34,13 @@ interface Props {
   tier: string;
   daysRemaining: number;
   giftStatus: GiftStatus;
+  buyGift?: boolean;
+  cardShadow?: ViewStyle;
   onOpen: (id: string) => void;
   onCycleStatus: (id: string) => void;
 }
 
-/** Yumuşak bulut kart: renk kodlu geri sayım rozeti, Quicksand isim, sağda 3 duraklı anahtar. */
+/** Yumuşak bulut kart: renk kodlu geri sayım rozeti, Quicksand isim, sağda 3 duraklı anahtar veya hatırlatıcı rozeti. */
 export const ContactRow: React.FC<Props> = React.memo(({
   id,
   name,
@@ -45,6 +48,8 @@ export const ContactRow: React.FC<Props> = React.memo(({
   tier,
   daysRemaining,
   giftStatus,
+  buyGift = true,
+  cardShadow,
   onOpen,
   onCycleStatus,
 }) => {
@@ -52,6 +57,11 @@ export const ContactRow: React.FC<Props> = React.memo(({
 
   const imminent = daysRemaining > 0 && daysRemaining <= 7;
   const today = daysRemaining === 0;
+
+  const resolvedShadow = useMemo(
+    () => cardShadow ?? getCardShadow(colors, themeMode),
+    [cardShadow, colors, themeMode]
+  );
 
   const handleOpen = useCallback(() => {
     haptic('light');
@@ -90,7 +100,7 @@ export const ContactRow: React.FC<Props> = React.memo(({
           backgroundColor: colors.surface,
           borderColor: colors.hairline,
         },
-        getCardShadow(colors, themeMode),
+        resolvedShadow,
       ]}
     >
       <Pressable
@@ -128,7 +138,16 @@ export const ContactRow: React.FC<Props> = React.memo(({
           </View>
         </View>
       </Pressable>
-      <GiftStatusSwitch status={giftStatus} onCycle={handleCycle} />
+      {buyGift ? (
+        <GiftStatusSwitch status={giftStatus} onCycle={handleCycle} />
+      ) : (
+        <View style={[styles.reminderPill, { backgroundColor: colors.surfaceSoft }]}>
+          <Feather name="bell" size={12} color={colors.inkMuted} />
+          <Text style={[styles.reminderPillText, { color: colors.inkMuted }]}>
+            {t('reminderOnlyBadge')}
+          </Text>
+        </View>
+      )}
     </View>
   );
 });
@@ -200,6 +219,18 @@ const styles = StyleSheet.create({
     borderRadius: radii.pill,
   },
   tierText: {
+    fontFamily: fonts.sansSemi,
+    fontSize: 11,
+  },
+  reminderPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radii.pill,
+  },
+  reminderPillText: {
     fontFamily: fonts.sansSemi,
     fontSize: 11,
   },

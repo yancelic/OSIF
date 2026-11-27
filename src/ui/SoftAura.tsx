@@ -19,6 +19,7 @@ export const SoftAura: React.FC<Props> = React.memo(({ variant = 'default' }) =>
   return (
     <View
       pointerEvents="none"
+      renderToHardwareTextureAndroid
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       style={[styles.container, compact && styles.containerCompact]}

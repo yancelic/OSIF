@@ -1,19 +1,20 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BackHandler,
   Keyboard,
   StatusBar,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import Animated, {
-  Easing,
+  SharedValue,
+  useAnimatedScrollHandler,
   useAnimatedStyle,
   useSharedValue,
-  withSpring,
-  withTiming,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import { useFonts } from 'expo-font';
@@ -35,6 +36,7 @@ import {
 } from './src/context/AppContext';
 import { DashboardScreen } from './src/screens/DashboardScreen';
 import { ContactDetailScreen } from './src/screens/ContactDetailScreen';
+import { StatsScreen } from './src/screens/StatsScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { DebugScreen } from './src/screens/DebugScreen';
 import { ScreenType, ThemeMode } from './src/types';
@@ -47,7 +49,6 @@ import {
   lightColors,
   radii,
   space,
-  springs,
 } from './src/ui/theme';
 
 type FeatherIconName = React.ComponentProps<typeof Feather>['name'];
@@ -55,27 +56,23 @@ type FeatherIconName = React.ComponentProps<typeof Feather>['name'];
 const TabItem = React.memo<{
   label: string;
   iconName: FeatherIconName;
+  index: number;
+  scrollX: SharedValue<number>;
+  pageWidth: number;
   active: boolean;
+  compact?: boolean;
   onPress: () => void;
   colors: ThemeColors;
   themeMode: ThemeMode;
-}>(({ label, iconName, active, onPress, colors, themeMode }) => {
-  const indicator = useSharedValue(active ? 1 : 0);
-  const mountedRef = useRef(false);
-
-  useEffect(() => {
-    if (!mountedRef.current) {
-      mountedRef.current = true;
-      indicator.value = active ? 1 : 0;
-      return;
-    }
-    indicator.value = withSpring(active ? 1 : 0, springs.press);
-  }, [active, indicator]);
-
-  const pillStyle = useAnimatedStyle(() => ({
-    opacity: indicator.value,
-    transform: [{ scale: 0.9 + 0.1 * indicator.value }],
-  }));
+}>(({ label, iconName, index, scrollX, pageWidth, active, compact = false, onPress, colors, themeMode }) => {
+  const pillStyle = useAnimatedStyle(() => {
+    const progress = pageWidth > 0 ? scrollX.value / pageWidth : 0;
+    const strength = Math.max(0, 1 - Math.abs(progress - index));
+    return {
+      opacity: strength,
+      transform: [{ scale: 0.9 + 0.1 * strength }],
+    };
+  }, [pageWidth, index]);
 
   const activeTint = themeMode === 'dark' ? colors.mint : colors.accent;
   const activeBg = themeMode === 'dark' ? colors.surfaceMint : colors.surfaceBlush;
@@ -87,7 +84,7 @@ const TabItem = React.memo<{
       hitSlop={{ top: 6, bottom: 6, left: 2, right: 2 }}
       hapticProfile="light"
       scaleTo={0.94}
-      style={styles.tab}
+      style={[styles.tab, compact && styles.tabCompact]}
       accessibilityRole="tab"
       accessibilityState={{ selected: active }}
     >
@@ -103,7 +100,7 @@ const TabItem = React.memo<{
       <Text
         numberOfLines={1}
         adjustsFontSizeToFit
-        minimumFontScale={0.8}
+        minimumFontScale={compact ? 0.68 : 0.8}
         style={[
           styles.tabText,
           {
@@ -118,77 +115,50 @@ const TabItem = React.memo<{
   );
 });
 
-const TabPane = React.memo<{
-  active: boolean;
-  backgroundColor: string;
-  initialVisible?: boolean;
-  Component: React.ComponentType;
-}>(({ active, backgroundColor, initialVisible = false, Component }) => {
-  const opacity = useSharedValue(initialVisible ? 1 : 0);
-  const isFirstRender = useRef(true);
-
-  useEffect(() => {
-    if (isFirstRender.current) {
-      isFirstRender.current = false;
-      if (!initialVisible && active) {
-        opacity.value = 0;
-        opacity.value = withTiming(1, {
-          duration: 140,
-          easing: Easing.out(Easing.quad),
-        });
-      } else {
-        opacity.value = active ? 1 : 0;
-      }
-      return;
-    }
-
-    if (active) {
-      opacity.value = 0;
-      opacity.value = withTiming(1, {
-        duration: 140,
-        easing: Easing.out(Easing.quad),
-      });
-    } else {
-      opacity.value = 0;
-    }
-  }, [active, initialVisible, opacity]);
-
-  const enterStyle = useAnimatedStyle(() => ({
-    opacity: opacity.value,
-  }));
-
-  return (
-    <View
-      pointerEvents={active ? 'auto' : 'none'}
-      accessibilityElementsHidden={!active}
-      importantForAccessibility={active ? 'auto' : 'no-hide-descendants'}
-      style={[
-        StyleSheet.absoluteFill,
-        active ? styles.paneActive : styles.paneHidden,
-      ]}
-    >
-      <Animated.View style={[styles.paneInner, { backgroundColor }, enterStyle]}>
-        <Component />
-      </Animated.View>
-    </View>
-  );
-});
-
 const MainNavigator: React.FC = () => {
   const { activeScreen, navigateTo, selectContact, selectedContactId } =
     useScreenNavigation();
   const { themeMode, colors, isDevMode, t } = usePreferences();
+  const { width } = useWindowDimensions();
 
-  const [visited, setVisited] = useState<Record<ScreenType, boolean>>({
-    dashboard: true,
-    contact_detail: false,
-    settings: false,
-    debug: false,
-  });
+  const [secondaryMounted, setSecondaryMounted] = useState(false);
 
   useEffect(() => {
-    setVisited((prev) => (prev[activeScreen] ? prev : { ...prev, [activeScreen]: true }));
-  }, [activeScreen]);
+    const timer = setTimeout(() => {
+      setSecondaryMounted(true);
+    }, 180);
+    return () => clearTimeout(timer);
+  }, []);
+
+  const screens = useMemo<ScreenType[]>(
+    () => (isDevMode
+      ? ['dashboard', 'contact_detail', 'stats', 'settings', 'debug']
+      : ['dashboard', 'contact_detail', 'stats', 'settings']),
+    [isDevMode]
+  );
+
+  const scrollRef = useRef<Animated.ScrollView>(null);
+  const scrollX = useSharedValue(0);
+
+  const activeScreenRef = useRef(activeScreen);
+  activeScreenRef.current = activeScreen;
+  const screensRef = useRef(screens);
+  screensRef.current = screens;
+  const widthRef = useRef(width);
+  widthRef.current = width;
+
+  const currentPageRef = useRef(0);
+  const programmaticTargetRef = useRef<number | null>(null);
+  const dragSettleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const programmaticResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prevWidthRef = useRef(width);
+
+  useEffect(() => {
+    return () => {
+      if (dragSettleTimerRef.current) clearTimeout(dragSettleTimerRef.current);
+      if (programmaticResetTimerRef.current) clearTimeout(programmaticResetTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     Keyboard.dismiss();
@@ -200,6 +170,140 @@ const MainNavigator: React.FC = () => {
       navigateTo('dashboard');
     }
   }, [isDevMode, activeScreen, navigateTo]);
+
+  const settlePage = useCallback(
+    (offsetX: number) => {
+      const pageWidth = widthRef.current;
+      if (pageWidth <= 0) return;
+
+      const list = screensRef.current;
+      const rawIndex = Math.round(offsetX / pageWidth);
+      const clampedIndex = Math.max(0, Math.min(list.length - 1, rawIndex));
+
+      if (programmaticTargetRef.current !== null && clampedIndex !== programmaticTargetRef.current) {
+        return;
+      }
+
+      programmaticTargetRef.current = null;
+      if (programmaticResetTimerRef.current) {
+        clearTimeout(programmaticResetTimerRef.current);
+        programmaticResetTimerRef.current = null;
+      }
+
+      currentPageRef.current = clampedIndex;
+      const targetScreen = list[clampedIndex];
+      if (targetScreen && targetScreen !== activeScreenRef.current) {
+        navigateTo(targetScreen);
+      }
+    },
+    [navigateTo]
+  );
+
+  const handleBeginDrag = useCallback(() => {
+    if (dragSettleTimerRef.current) {
+      clearTimeout(dragSettleTimerRef.current);
+      dragSettleTimerRef.current = null;
+    }
+    programmaticTargetRef.current = null;
+    if (programmaticResetTimerRef.current) {
+      clearTimeout(programmaticResetTimerRef.current);
+      programmaticResetTimerRef.current = null;
+    }
+  }, []);
+
+  const handleEndDrag = useCallback(
+    (offsetX: number) => {
+      if (dragSettleTimerRef.current) {
+        clearTimeout(dragSettleTimerRef.current);
+      }
+      dragSettleTimerRef.current = setTimeout(() => {
+        dragSettleTimerRef.current = null;
+        settlePage(offsetX);
+      }, 120);
+    },
+    [settlePage]
+  );
+
+  const handleMomentumBegin = useCallback(() => {
+    if (dragSettleTimerRef.current) {
+      clearTimeout(dragSettleTimerRef.current);
+      dragSettleTimerRef.current = null;
+    }
+  }, []);
+
+  const handleMomentumEnd = useCallback(
+    (offsetX: number) => {
+      if (dragSettleTimerRef.current) {
+        clearTimeout(dragSettleTimerRef.current);
+        dragSettleTimerRef.current = null;
+      }
+      settlePage(offsetX);
+    },
+    [settlePage]
+  );
+
+  const scrollHandler = useAnimatedScrollHandler(
+    {
+      onScroll: (event) => {
+        scrollX.value = event.contentOffset.x;
+      },
+      onBeginDrag: () => {
+        scheduleOnRN(handleBeginDrag);
+      },
+      onEndDrag: (event) => {
+        scheduleOnRN(handleEndDrag, event.contentOffset.x);
+      },
+      onMomentumBegin: () => {
+        scheduleOnRN(handleMomentumBegin);
+      },
+      onMomentumEnd: (event) => {
+        scheduleOnRN(handleMomentumEnd, event.contentOffset.x);
+      },
+    },
+    [handleBeginDrag, handleEndDrag, handleMomentumBegin, handleMomentumEnd, scrollX]
+  );
+
+  // Sekme tıklaması, kişi açılışı veya ekran genişliği değişiminde sayfayı senkronize et
+  useEffect(() => {
+    const targetIndex = screens.indexOf(activeScreen);
+    if (targetIndex < 0 || width <= 0) return;
+
+    const widthChanged = prevWidthRef.current !== width;
+    prevWidthRef.current = width;
+
+    if (targetIndex === currentPageRef.current && !widthChanged) {
+      return;
+    }
+
+    const animateScroll = !widthChanged && !selectedContactId;
+    currentPageRef.current = targetIndex;
+
+    if (dragSettleTimerRef.current) {
+      clearTimeout(dragSettleTimerRef.current);
+      dragSettleTimerRef.current = null;
+    }
+    if (programmaticResetTimerRef.current) {
+      clearTimeout(programmaticResetTimerRef.current);
+      programmaticResetTimerRef.current = null;
+    }
+
+    if (animateScroll) {
+      programmaticTargetRef.current = targetIndex;
+      programmaticResetTimerRef.current = setTimeout(() => {
+        programmaticTargetRef.current = null;
+        programmaticResetTimerRef.current = null;
+      }, 450);
+    } else {
+      programmaticTargetRef.current = null;
+      scrollX.value = targetIndex * width;
+    }
+
+    scrollRef.current?.scrollTo({
+      x: targetIndex * width,
+      y: 0,
+      animated: animateScroll,
+    });
+  }, [activeScreen, width, screens, selectedContactId, scrollX]);
 
   // Android Donanım Geri Tuşu: İç menüdeysek (seçili kişi) dışa dön, değilse ve ana menüde değilsek Dashboard'a dön
   useEffect(() => {
@@ -231,6 +335,10 @@ const MainNavigator: React.FC = () => {
     }
   }, [activeScreen, selectedContactId, selectContact, navigateTo]);
 
+  const handleStatsPress = useCallback(() => {
+    navigateTo('stats');
+  }, [navigateTo]);
+
   const handleSettingsPress = useCallback(() => {
     navigateTo('settings');
   }, [navigateTo]);
@@ -239,12 +347,7 @@ const MainNavigator: React.FC = () => {
     navigateTo('debug');
   }, [navigateTo]);
 
-  const mountDashboard = visited.dashboard || activeScreen === 'dashboard';
-  const mountContacts = visited.contact_detail || activeScreen === 'contact_detail';
-  const mountSettings = visited.settings || activeScreen === 'settings';
-  const mountDebug = isDevMode && (visited.debug || activeScreen === 'debug');
-
-  const dockShadow = getCardShadow(colors, themeMode);
+  const dockShadow = useMemo(() => getCardShadow(colors, themeMode), [colors, themeMode]);
 
   return (
     <View style={[styles.root, { backgroundColor: colors.canvas }]}>
@@ -253,37 +356,41 @@ const MainNavigator: React.FC = () => {
         backgroundColor={colors.canvas}
       />
 
-      <View style={styles.stage}>
-        {mountDashboard && (
-          <TabPane
-            active={activeScreen === 'dashboard'}
-            backgroundColor={colors.canvas}
-            initialVisible
-            Component={DashboardScreen}
-          />
+      <Animated.ScrollView
+        ref={scrollRef}
+        horizontal
+        pagingEnabled
+        directionalLockEnabled
+        nestedScrollEnabled
+        showsHorizontalScrollIndicator={false}
+        bounces={false}
+        overScrollMode="never"
+        decelerationRate="fast"
+        keyboardDismissMode="on-drag"
+        scrollEnabled={!selectedContactId}
+        scrollEventThrottle={16}
+        onScroll={scrollHandler}
+        style={styles.stage}
+        contentContainerStyle={{ width: width * screens.length }}
+      >
+        <View style={{ width, flex: 1 }}>
+          <DashboardScreen />
+        </View>
+        <View style={{ width, flex: 1 }}>
+          {(secondaryMounted || activeScreen === 'contact_detail') ? <ContactDetailScreen /> : null}
+        </View>
+        <View style={{ width, flex: 1 }}>
+          {(secondaryMounted || activeScreen === 'stats') ? <StatsScreen /> : null}
+        </View>
+        <View style={{ width, flex: 1 }}>
+          {(secondaryMounted || activeScreen === 'settings') ? <SettingsScreen /> : null}
+        </View>
+        {isDevMode && (
+          <View style={{ width, flex: 1 }}>
+            <DebugScreen />
+          </View>
         )}
-        {mountContacts && (
-          <TabPane
-            active={activeScreen === 'contact_detail'}
-            backgroundColor={colors.canvas}
-            Component={ContactDetailScreen}
-          />
-        )}
-        {mountSettings && (
-          <TabPane
-            active={activeScreen === 'settings'}
-            backgroundColor={colors.canvas}
-            Component={SettingsScreen}
-          />
-        )}
-        {mountDebug && (
-          <TabPane
-            active={activeScreen === 'debug'}
-            backgroundColor={colors.canvas}
-            Component={DebugScreen}
-          />
-        )}
-      </View>
+      </Animated.ScrollView>
 
       <SafeAreaView
         style={styles.dockSafeArea}
@@ -292,6 +399,7 @@ const MainNavigator: React.FC = () => {
         <View
           style={[
             styles.dockPill,
+            isDevMode && styles.dockPillCompact,
             {
               backgroundColor: colors.surface,
               borderColor: colors.hairline,
@@ -302,7 +410,11 @@ const MainNavigator: React.FC = () => {
           <TabItem
             label={t('tabUpcoming')}
             iconName="calendar"
+            index={0}
+            scrollX={scrollX}
+            pageWidth={width}
             active={activeScreen === 'dashboard'}
+            compact={isDevMode}
             onPress={handleDashboardPress}
             colors={colors}
             themeMode={themeMode}
@@ -310,15 +422,35 @@ const MainNavigator: React.FC = () => {
           <TabItem
             label={t('tabContacts')}
             iconName="users"
+            index={1}
+            scrollX={scrollX}
+            pageWidth={width}
             active={activeScreen === 'contact_detail'}
+            compact={isDevMode}
             onPress={handleContactsTabPress}
+            colors={colors}
+            themeMode={themeMode}
+          />
+          <TabItem
+            label={t('tabStats')}
+            iconName="bar-chart-2"
+            index={2}
+            scrollX={scrollX}
+            pageWidth={width}
+            active={activeScreen === 'stats'}
+            compact={isDevMode}
+            onPress={handleStatsPress}
             colors={colors}
             themeMode={themeMode}
           />
           <TabItem
             label={t('tabSettings')}
             iconName="sliders"
+            index={3}
+            scrollX={scrollX}
+            pageWidth={width}
             active={activeScreen === 'settings'}
+            compact={isDevMode}
             onPress={handleSettingsPress}
             colors={colors}
             themeMode={themeMode}
@@ -327,7 +459,11 @@ const MainNavigator: React.FC = () => {
             <TabItem
               label={t('tabDeveloper')}
               iconName="terminal"
+              index={4}
+              scrollX={scrollX}
+              pageWidth={width}
               active={activeScreen === 'debug'}
+              compact
               onPress={handleDebugPress}
               colors={colors}
               themeMode={themeMode}
@@ -371,10 +507,7 @@ export default function App() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  stage: { flex: 1, position: 'relative', overflow: 'hidden' },
-  paneActive: { zIndex: 2, opacity: 1 },
-  paneHidden: { zIndex: 0, opacity: 0 },
-  paneInner: { flex: 1 },
+  stage: { flex: 1 },
   splashLayer: {
     position: 'absolute',
     top: 0,
@@ -398,6 +531,10 @@ const styles = StyleSheet.create({
     padding: 6,
     gap: 4,
   },
+  dockPillCompact: {
+    padding: 5,
+    gap: 2,
+  },
   tab: {
     flex: 1,
     alignItems: 'center',
@@ -408,6 +545,9 @@ const styles = StyleSheet.create({
     borderRadius: radii.lg,
     gap: 3,
     position: 'relative',
+  },
+  tabCompact: {
+    paddingHorizontal: 2,
   },
   tabPillBg: {
     position: 'absolute',

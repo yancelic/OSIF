@@ -8,7 +8,8 @@
     "test:cultural": "npx ts-node -O \"{\\\"module\\\":\\\"commonjs\\\"}\" tests/verify-cultural-dates.ts",
     "test:v2": "npx ts-node -O \"{\\\"module\\\":\\\"commonjs\\\"}\" tests/verify-v2-features.ts",
     "test:db": "npx ts-node -O \"{\\\"module\\\":\\\"commonjs\\\"}\" tests/verify-database-resilience.ts",
-    "test:all": "npm run test:math && npm run test:cultural && npm run test:v2 && npm run test:db",
+    "test:gift": "npx ts-node -O \"{\\\"module\\\":\\\"commonjs\\\"}\" tests/verify-gift-rules.ts",
+    "test:all": "npm run test:math && npm run test:cultural && npm run test:v2 && npm run test:db && npm run test:gift",
     "test": "npm run test:all"
   },
   "dependencies": {

@@ -189,7 +189,7 @@ export interface PendingNotification {
   status: 'pending' | 'triggered' | 'cancelled';
 }
 
-export type ScreenType = 'dashboard' | 'contact_detail' | 'settings' | 'debug';
+export type ScreenType = 'dashboard' | 'contact_detail' | 'stats' | 'settings' | 'debug';
 
 export type ThemeMode = 'light' | 'dark';
 
